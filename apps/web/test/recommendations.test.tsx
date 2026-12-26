@@ -252,6 +252,23 @@ describe("Recommendation card actions", () => {
     await waitFor(() => expect(screen.queryByText("OK Computer")).toBeNull());
   });
 
+  it("keeps the rating prompt open when a refresh drops the just-listened album", async () => {
+    const { rerender } = render(<Recommendations result={OK(ITEMS)} />);
+    fireEvent.click(screen.getByLabelText("Mark OK Computer as listened"));
+    await screen.findByText("Logged. Rate it?");
+
+    // Another card's action refreshes the page; the server now excludes the
+    // listened album, so the new result no longer carries it.
+    rerender(<Recommendations result={OK(ITEMS.slice(1))} />);
+
+    expect(screen.getByText("OK Computer")).toBeDefined();
+    fireEvent.click(screen.getByLabelText("Rate 6 out of 10"));
+    await waitFor(() =>
+      expect(rateAlbum).toHaveBeenCalledWith("test-token", "album-1", 6),
+    );
+    await waitFor(() => expect(screen.queryByText("OK Computer")).toBeNull());
+  });
+
   it("lets the user skip the rating after logging a listen", async () => {
     render(<Recommendations result={OK(ITEMS)} />);
 

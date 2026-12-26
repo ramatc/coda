@@ -388,9 +388,10 @@ export class RecoGenerationService {
   /**
    * Persists the run: prunes stale `ACTIVE` rows no longer in the top set, then
    * bulk-upserts every scored candidate as `ACTIVE`. Runs in one transaction so
-   * a home read never observes a half-pruned set. The candidate set already
-   * excludes dismissed albums, so no upsert here can resurrect a `DISMISSED`
-   * row.
+   * a home read never observes a half-pruned set. The candidate set excludes
+   * dismissed albums, but a dismiss can land AFTER that exclusion read and
+   * before this upsert; the upsert's `WHERE status <> 'DISMISSED'` guard keeps
+   * such a row dismissed instead of resurrecting it.
    *
    * Round-trip cost (judgment-day fix, round 2): this method is reached
    * SYNCHRONOUSLY on `GET /recommendations` for any user with zero `ACTIVE`
@@ -456,6 +457,7 @@ export class RecoGenerationService {
         reason = EXCLUDED.reason,
         status = 'ACTIVE'::"recommendation_status",
         generated_at = EXCLUDED.generated_at
+      WHERE recommendations.status <> 'DISMISSED'::"recommendation_status"
     `;
   }
 

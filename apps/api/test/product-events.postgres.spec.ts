@@ -118,11 +118,51 @@ describe.skipIf(!RUNNABLE)("ProductEventsService (postgres)", () => {
     await listen(other, otherUsers, at(1));
 
     const result = await service.recommendationListenConversion(
-      new Date("2001-01-01T00:00:00.000Z"),
-      new Date("2002-01-01T00:00:00.000Z"),
+      new Date("2001-02-01T00:00:00.000Z"),
+      new Date("2001-04-01T00:00:00.000Z"),
     );
 
     expect(result).toEqual({ recommended: 5, listened: 1, rate: 0.2 });
+  });
+
+  it("treats the window as [first impression, +14 days) to the millisecond", async () => {
+    const user = await createUser("bounds");
+    const atShown = await createAlbum("at-shown");
+    const lastMs = await createAlbum("last-ms");
+    const exactly14 = await createAlbum("exactly-14");
+    const msBefore = await createAlbum("ms-before");
+    const base = new Date("2001-06-01T12:00:00.000Z");
+    const plus = (ms: number) => new Date(base.getTime() + ms);
+
+    for (const album of [atShown, lastMs, exactly14, msBefore]) {
+      await impression(user, album, base);
+    }
+    await listen(user, atShown, base);
+    await listen(user, lastMs, plus(14 * DAY_MS - 1));
+    await listen(user, exactly14, plus(14 * DAY_MS));
+    await listen(user, msBefore, plus(-1));
+
+    const result = await service.recommendationListenConversion(
+      new Date("2001-06-01T00:00:00.000Z"),
+      new Date("2001-06-02T00:00:00.000Z"),
+    );
+
+    expect(result).toEqual({ recommended: 4, listened: 2, rate: 0.5 });
+  });
+
+  it("does not count a pair whose first impression is before the range", async () => {
+    const user = await createUser("pre-range");
+    const album = await createAlbum("pre-range");
+    await impression(user, album, new Date("2001-09-01T12:00:00.000Z"));
+    await impression(user, album, new Date("2001-10-01T12:00:00.000Z"));
+    await listen(user, album, new Date("2001-10-02T12:00:00.000Z"));
+
+    const result = await service.recommendationListenConversion(
+      new Date("2001-10-01T00:00:00.000Z"),
+      new Date("2001-11-01T00:00:00.000Z"),
+    );
+
+    expect(result).toEqual({ recommended: 0, listened: 0, rate: null });
   });
 
   it("returns a null rate when nothing was recommended in range", async () => {
