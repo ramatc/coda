@@ -75,6 +75,7 @@ model User {
   albumFavorites   UserAlbumFavorite[]
   activityEvents   ActivityEvent[]
   recommendations  Recommendation[]
+  productEvents    ProductEvent[]
 
   notificationsReceived Notification[] @relation("NotificationRecipient")
   notificationsSent     Notification[] @relation("NotificationActor")
@@ -534,4 +535,39 @@ model Notification {
   // propose dropping it. Verify it still exists (`\d notifications`) before
   // accepting any generated migration that touches this table.
   @@map("notifications")
+}
+
+/// Lightweight product analytics for discovery (Sprint 1): what happened to a
+/// recommendation or a queued album. Only ids and a timestamp, no free text,
+/// device or location data. `day` exists for dedup: one row per
+/// (user, type, album, UTC day), so re-rendering Home does not inflate
+/// impressions. Rows are removed with the user (cascade).
+enum ProductEventType {
+  RECOMMENDATION_IMPRESSION
+  RECOMMENDATION_OPENED
+  RECOMMENDATION_SAVED
+  RECOMMENDATION_DISMISSED
+  RECOMMENDATION_LISTENED
+  RECOMMENDATION_RATED
+  LISTENING_QUEUE_REMOVED
+
+  @@map("product_event_type")
+}
+
+model ProductEvent {
+  id               String           @id @default(uuid()) @db.Uuid
+  userId           String           @map("user_id") @db.Uuid
+  type             ProductEventType
+  albumId          String           @map("album_id") @db.Uuid
+  /// Not a foreign key: recommendations are pruned on regeneration, and the
+  /// event must outlive the row it was about.
+  recommendationId String?          @map("recommendation_id") @db.Uuid
+  occurredAt       DateTime         @default(now()) @map("occurred_at")
+  day              DateTime         @map("day") @db.Date
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type, albumId, day])
+  @@index([type, occurredAt])
+  @@map("product_events")
 }

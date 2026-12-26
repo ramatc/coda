@@ -12,6 +12,9 @@ import type { Recommendation } from "../lib/recommendations";
 import { dismissRecommendation } from "../lib/recommendations";
 import { markWantToListen, unmarkWantToListen } from "../lib/want-to-listen";
 import { markListened, rateAlbum } from "../lib/albums";
+import { trackEvents } from "../lib/events";
+
+vi.mock("../lib/events", () => ({ trackEvents: vi.fn() }));
 
 vi.mock("@clerk/nextjs", () => ({
   useAuth: () => ({ getToken: vi.fn().mockResolvedValue("test-token") }),
@@ -73,6 +76,93 @@ beforeEach(() => {
   vi.mocked(unmarkWantToListen).mockReset().mockResolvedValue(undefined);
   vi.mocked(markListened).mockReset().mockResolvedValue(undefined);
   vi.mocked(rateAlbum).mockReset().mockResolvedValue(undefined);
+  vi.mocked(trackEvents).mockReset().mockResolvedValue(undefined);
+});
+
+/** Every event the island sent, flattened across calls. */
+function sentEvents() {
+  return vi.mocked(trackEvents).mock.calls.flatMap(([, events]) => events);
+}
+
+describe("Recommendation analytics", () => {
+  it("records one impression per visible card on render", async () => {
+    render(<Recommendations result={OK(ITEMS)} />);
+
+    await waitFor(() => expect(trackEvents).toHaveBeenCalled());
+    expect(sentEvents()).toEqual(
+      ITEMS.map((item) => ({
+        type: "recommendation_impression",
+        albumId: item.album.id,
+        recommendationId: item.id,
+      })),
+    );
+  });
+
+  it("records nothing on a load error", async () => {
+    render(<Recommendations result={{ kind: "error" }} />);
+
+    await Promise.resolve();
+    expect(trackEvents).not.toHaveBeenCalled();
+  });
+
+  it("records an open when the album link is followed", async () => {
+    render(<Recommendations result={OK(ITEMS)} />);
+
+    fireEvent.click(screen.getByText("OK Computer").closest("a")!);
+
+    await waitFor(() =>
+      expect(sentEvents()).toContainEqual({
+        type: "recommendation_opened",
+        albumId: "album-1",
+        recommendationId: ITEMS[0]!.id,
+      }),
+    );
+  });
+
+  it.each([
+    ["Save OK Computer", "recommendation_saved"],
+    ["Not for me: OK Computer", "recommendation_dismissed"],
+    ["Mark OK Computer as listened", "recommendation_listened"],
+  ])("records %s as %s once it succeeds", async (label, type) => {
+    render(<Recommendations result={OK(ITEMS)} />);
+
+    fireEvent.click(screen.getByLabelText(label));
+
+    await waitFor(() =>
+      expect(sentEvents()).toContainEqual({
+        type,
+        albumId: "album-1",
+        recommendationId: ITEMS[0]!.id,
+      }),
+    );
+  });
+
+  it("records a rating given right after the listen", async () => {
+    render(<Recommendations result={OK(ITEMS)} />);
+
+    fireEvent.click(screen.getByLabelText("Mark OK Computer as listened"));
+    fireEvent.click(await screen.findByLabelText("Rate 7 out of 10"));
+
+    await waitFor(() =>
+      expect(sentEvents()).toContainEqual({
+        type: "recommendation_rated",
+        albumId: "album-1",
+        recommendationId: ITEMS[0]!.id,
+      }),
+    );
+  });
+
+  it("records nothing for a save that failed", async () => {
+    vi.mocked(markWantToListen).mockRejectedValueOnce(new Error("nope"));
+    render(<Recommendations result={OK(ITEMS)} />);
+
+    fireEvent.click(screen.getByLabelText("Save OK Computer"));
+
+    await screen.findByRole("alert");
+    expect(sentEvents().map((e) => e.type)).not.toContain(
+      "recommendation_saved",
+    );
+  });
 });
 
 const OK = (items: Recommendation[]) =>

@@ -13,6 +13,7 @@ import { RecommendationsModule } from "./recommendations/recommendations.module.
 import { SocialModule } from "./social/social.module.js";
 import { ListsModule } from "./lists/lists.module.js";
 import { WantToListenModule } from "./want-to-listen/want-to-listen.module.js";
+import { ProductEventsModule } from "./product-events/product-events.module.js";
 import { ReviewsModule } from "./reviews/reviews.module.js";
 import { NotificationsModule } from "./notifications/notifications.module.js";
 import { SitemapModule } from "./sitemap/sitemap.module.js";
@@ -58,6 +59,7 @@ import { SitemapModule } from "./sitemap/sitemap.module.js";
     SocialModule,
     ListsModule,
     WantToListenModule,
+    ProductEventsModule,
     ReviewsModule,
     NotificationsModule,
     SitemapModule,

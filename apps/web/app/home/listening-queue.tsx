@@ -7,6 +7,7 @@ import { useAuth } from "@clerk/nextjs";
 import { Check, X } from "lucide-react";
 import { buttonVariants } from "@coda/ui";
 import { markListened, rateAlbum } from "../../lib/albums";
+import { trackEvents } from "../../lib/events";
 import {
   unmarkWantToListen,
   type WantToListenEntry,
@@ -92,8 +93,16 @@ export function ListeningQueue({ entries, seeAllHref }: ListeningQueueProps) {
       (token) => unmarkWantToListen(token, entry.albumId),
       "Could not remove this album from your want-to-listen list.",
     );
-    if (ok) refresh();
-    else toggle(setHiddenIds, entry.id, false);
+    if (ok) {
+      void getToken().then((token) =>
+        trackEvents(token, [
+          { type: "listening_queue_removed", albumId: entry.albumId },
+        ]),
+      );
+      refresh();
+    } else {
+      toggle(setHiddenIds, entry.id, false);
+    }
   }
 
   async function handleListened(entry: WantToListenEntry): Promise<void> {

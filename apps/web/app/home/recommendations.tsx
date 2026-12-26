@@ -7,6 +7,7 @@ import { useAuth } from "@clerk/nextjs";
 import { Bookmark, Check, X } from "lucide-react";
 import { buttonVariants, cn } from "@coda/ui";
 import { markListened, rateAlbum } from "../../lib/albums";
+import { trackEvents, type ProductEventType } from "../../lib/events";
 import { markWantToListen, unmarkWantToListen } from "../../lib/want-to-listen";
 import {
   dismissRecommendation,
@@ -132,6 +133,32 @@ export function Recommendations({ result }: RecommendationsProps) {
   }, [saved]);
 
   const items = result.kind === "loaded" ? result.items : [];
+
+  // Impressions: one per card the server rendered. Re-sent after a refresh
+  // (new `result`), which is fine: the API keeps one per user, album and day.
+  useEffect(() => {
+    if (items.length === 0) return;
+    void getToken().then((token) =>
+      trackEvents(
+        token,
+        items.map((item) => ({
+          type: "recommendation_impression",
+          albumId: item.album.id,
+          recommendationId: item.id,
+        })),
+      ),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per server result
+  }, [result]);
+
+  /** Fire-and-forget analytics for one card; never awaited by the action. */
+  function track(type: ProductEventType, item: Recommendation): void {
+    void getToken().then((token) =>
+      trackEvents(token, [
+        { type, albumId: item.album.id, recommendationId: item.id },
+      ]),
+    );
+  }
   const visible = items.filter((item) => !hiddenIds.has(item.id));
 
   /**
@@ -168,14 +195,15 @@ export function Recommendations({ result }: RecommendationsProps) {
     }
   }
 
-  async function handleDismiss(id: string): Promise<void> {
+  async function handleDismiss(item: Recommendation): Promise<void> {
     const ok = await withPending(
-      id,
-      (token) => dismissRecommendation(token, id),
+      item.id,
+      (token) => dismissRecommendation(token, item.id),
       "Could not dismiss this recommendation.",
     );
     if (ok) {
-      setHiddenIds((prev) => addTo(prev, id));
+      setHiddenIds((prev) => addTo(prev, item.id));
+      track("recommendation_dismissed", item);
       refresh();
     }
   }
@@ -202,6 +230,7 @@ export function Recommendations({ result }: RecommendationsProps) {
         albumId: item.album.id,
         title: item.album.title,
       });
+      track("recommendation_saved", item);
       refresh();
     } else {
       setHiddenIds((prev) => removeFrom(prev, item.id));
@@ -230,6 +259,7 @@ export function Recommendations({ result }: RecommendationsProps) {
     );
     if (ok) {
       setRatingIds((prev) => addTo(prev, item.id));
+      track("recommendation_listened", item);
     }
   }
 
@@ -250,6 +280,7 @@ export function Recommendations({ result }: RecommendationsProps) {
       "Could not save your rating.",
     );
     if (ok) {
+      track("recommendation_rated", item);
       finishListened(item.id);
     }
   }
@@ -338,6 +369,7 @@ export function Recommendations({ result }: RecommendationsProps) {
             >
               <Link
                 href={`/albums/${item.album.id}`}
+                onClick={() => track("recommendation_opened", item)}
                 className="flex items-center gap-4"
               >
                 {item.album.coverUrl ? (
@@ -405,7 +437,7 @@ export function Recommendations({ result }: RecommendationsProps) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handleDismiss(item.id)}
+                    onClick={() => void handleDismiss(item)}
                     disabled={pending}
                     aria-label={`Not for me: ${title}`}
                     title="Hide this recommendation"

@@ -121,3 +121,37 @@ export const recommendationsResponseSchema = z.object({
 export type RecommendationsResponse = z.infer<
   typeof recommendationsResponseSchema
 >;
+
+/**
+ * Discovery analytics events (`POST /events`). Ids only — the API derives the
+ * user from the session and the time from its own clock, so a client cannot
+ * attribute events to someone else or backdate them.
+ */
+export const productEventTypeSchema = z.enum([
+  "recommendation_impression",
+  "recommendation_opened",
+  "recommendation_saved",
+  "recommendation_dismissed",
+  "recommendation_listened",
+  "recommendation_rated",
+  "listening_queue_removed",
+]);
+export type ProductEventType = z.infer<typeof productEventTypeSchema>;
+
+export const productEventSchema = z.object({
+  type: productEventTypeSchema,
+  albumId: z.string().uuid(),
+  recommendationId: z.string().uuid().optional(),
+});
+export type ProductEvent = z.infer<typeof productEventSchema>;
+
+/** Most events one request may carry (one Home render's impressions fit). */
+export const MAX_PRODUCT_EVENTS_PER_REQUEST = 50;
+
+export const productEventsRequestSchema = z.object({
+  events: z
+    .array(productEventSchema)
+    .min(1)
+    .max(MAX_PRODUCT_EVENTS_PER_REQUEST),
+});
+export type ProductEventsRequest = z.infer<typeof productEventsRequestSchema>;
