@@ -37,6 +37,8 @@ interface RecoRow {
 function createFakePrisma() {
   const users = new Map<string, string>();
   const recos: RecoRow[] = [];
+  /** Albums the user engaged with since generation ran (listen/rating/WTL/fav). */
+  const engaged = new Map<string, Set<string>>();
 
   const client = {
     user: {
@@ -47,12 +49,22 @@ function createFakePrisma() {
     },
     recommendation: {
       findMany: async (args: {
-        where: { userId: string; status: RecommendationStatus };
+        where: {
+          userId: string;
+          status: RecommendationStatus;
+          album?: Record<string, { none: { userId: string } }>;
+        };
       }) =>
         recos
           .filter(
             (r) =>
               r.userId === args.where.userId && r.status === args.where.status,
+          )
+          .filter((r) =>
+            Object.keys(args.where.album ?? {}).every(
+              (relation) =>
+                !engaged.get(relation)?.has(`${r.userId}:${r.album.id}`),
+            ),
           )
           .sort((a, b) => b.score - a.score),
       updateMany: async (args: {
@@ -71,7 +83,18 @@ function createFakePrisma() {
     },
   };
 
-  return { prisma: { client } as unknown as PrismaService, users, recos };
+  function engage(relation: string, userId: string, albumId: string): void {
+    const set = engaged.get(relation) ?? new Set<string>();
+    set.add(`${userId}:${albumId}`);
+    engaged.set(relation, set);
+  }
+
+  return {
+    prisma: { client } as unknown as PrismaService,
+    users,
+    recos,
+    engage,
+  };
 }
 
 function pushReco(
@@ -123,6 +146,38 @@ describe("RecommendationsService", () => {
     expect(items[0].reason).toEqual({ topGenre: "Rock", matchedArtist: true });
     // Recommendations already existed → no cold-read generation triggered.
     expect(generation.generateForUser).not.toHaveBeenCalled();
+  });
+
+  it.each(["listens", "ratings", "wantToListen", "userFavorites"])(
+    "hides an ACTIVE recommendation immediately once the album has %s by the caller",
+    async (relation) => {
+      pushReco(fake, { id: REC_1, score: 0.9 });
+      pushReco(fake, {
+        id: REC_2,
+        score: 0.4,
+        album: {
+          id: "album-2",
+          title: "Kid A",
+          coverUrl: null,
+          releaseDate: null,
+          primaryArtist: { name: "Radiohead" },
+        },
+      });
+      fake.engage(relation, USER_ID, "album-1");
+
+      const items = await service.getRecommendations(CLERK_ID);
+
+      expect(items.map((i) => i.id)).toEqual([REC_2]);
+    },
+  );
+
+  it("ignores another user's engagement with the same album", async () => {
+    pushReco(fake, { id: REC_1, score: 0.9 });
+    fake.engage("listens", "other-user", "album-1");
+
+    const items = await service.getRecommendations(CLERK_ID);
+
+    expect(items.map((i) => i.id)).toEqual([REC_1]);
   });
 
   it("degrades to an empty list (no generation) when the local user is unsynced", async () => {

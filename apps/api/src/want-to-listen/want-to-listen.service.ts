@@ -2,9 +2,11 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { RecoQueue } from "../recommendations/reco.queue.js";
 import {
   extractUniqueConstraintField,
   isForeignKeyViolation,
@@ -57,7 +59,30 @@ export interface WantToListenEntry {
  */
 @Injectable()
 export class WantToListenService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(WantToListenService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly recoQueue: RecoQueue,
+  ) {}
+
+  /**
+   * Best-effort DEBOUNCED recommendation refresh after a backlog change, same
+   * posture as `TrackingService`: saving frees a discovery slot, unsaving can
+   * re-admit the album. A queue failure never fails the backlog write — the
+   * read path already hides saved albums immediately, and the nightly run
+   * catches up.
+   */
+  private async refreshRecommendations(userId: string): Promise<void> {
+    try {
+      await this.recoQueue.enqueueDebouncedGeneration(userId);
+    } catch (err) {
+      this.logger.warn(
+        `Could not enqueue recommendation regeneration for user ${userId}: ` +
+          `${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
 
   /**
    * Marks an album as want-to-listen for the caller. Requires a synced local
@@ -78,6 +103,7 @@ export class WantToListenService {
         data: { userId, albumId },
         select: { id: true, albumId: true, createdAt: true },
       });
+      await this.refreshRecommendations(userId);
       return {
         id: row.id,
         albumId: row.albumId,
@@ -120,6 +146,7 @@ export class WantToListenService {
     if (count === 0) {
       throw new NotFoundException("Want-to-listen entry not found.");
     }
+    await this.refreshRecommendations(userId);
   }
 
   /**

@@ -204,6 +204,10 @@ export class TrackingService {
       // round 2, issue #1).
     }
 
+    // The album may be eligible for discovery again (unless another exclusion
+    // still applies), so refresh. Idempotent and coalesced per user, so a race
+    // loser enqueueing too is harmless.
+    await this.enqueueRecoGeneration(userId);
     return { id };
   }
 
@@ -371,8 +375,9 @@ export class TrackingService {
       throw new NotFoundException("Rating not found");
     }
 
+    let result: DeleteRatingResult;
     try {
-      return await this.prisma.client.$transaction(async (tx) => {
+      result = await this.prisma.client.$transaction(async (tx) => {
         // Decision #12: explicit cleanup of the RATING event (DB only SetNulls).
         const removed = await tx.activityEvent.deleteMany({
           where: { ratingId: rating.id },
@@ -416,6 +421,11 @@ export class TrackingService {
       // round 2, issue #1).
       return { albumId: id, deletedActivityEvents: 0, reviewDeleted: false };
     }
+
+    // Removing the rating may re-admit the album to discovery (unless a listen
+    // or another exclusion still applies), so refresh.
+    await this.enqueueRecoGeneration(userId);
+    return result;
   }
 
   /**
