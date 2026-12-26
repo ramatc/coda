@@ -82,7 +82,11 @@ const ITEMS: Recommendation[] = [
 
 describe("Recommendations island", () => {
   it("renders each recommendation card linking to its album detail page", () => {
-    render(<Recommendations items={ITEMS} />);
+    render(
+      <Recommendations
+        result={{ kind: "loaded", status: "ok", items: ITEMS }}
+      />,
+    );
 
     expect(screen.getByText("OK Computer")).toBeDefined();
     expect(screen.getByText("Blue Train")).toBeDefined();
@@ -97,7 +101,11 @@ describe("Recommendations island", () => {
   });
 
   it("dismisses a recommendation: calls the API, hides the card, refreshes", async () => {
-    render(<Recommendations items={ITEMS} />);
+    render(
+      <Recommendations
+        result={{ kind: "loaded", status: "ok", items: ITEMS }}
+      />,
+    );
 
     fireEvent.click(screen.getByLabelText("Dismiss OK Computer"));
 
@@ -117,7 +125,11 @@ describe("Recommendations island", () => {
       new Error("Could not dismiss this recommendation."),
     );
 
-    render(<Recommendations items={ITEMS} />);
+    render(
+      <Recommendations
+        result={{ kind: "loaded", status: "ok", items: ITEMS }}
+      />,
+    );
     fireEvent.click(screen.getByLabelText("Dismiss OK Computer"));
 
     await waitFor(() => {
@@ -137,7 +149,11 @@ describe("Recommendations island", () => {
       throw refreshFailure;
     });
 
-    render(<Recommendations items={ITEMS} />);
+    render(
+      <Recommendations
+        result={{ kind: "loaded", status: "ok", items: ITEMS }}
+      />,
+    );
     fireEvent.click(screen.getByLabelText("Dismiss OK Computer"));
 
     await waitFor(() => {
@@ -174,7 +190,11 @@ describe("Recommendations island", () => {
         }),
     );
 
-    render(<Recommendations items={ITEMS} />);
+    render(
+      <Recommendations
+        result={{ kind: "loaded", status: "ok", items: ITEMS }}
+      />,
+    );
 
     const first = screen.getByLabelText(
       "Dismiss OK Computer",
@@ -214,9 +234,53 @@ describe("Recommendations island", () => {
     await waitFor(() => expect(screen.queryByText("Blue Train")).toBeNull());
   });
 
-  it("shows an explicit empty state when there are no recommendations", () => {
-    render(<Recommendations items={[]} />);
+  it.each([
+    ["needs_preferences", /tell us what you like/i, "/onboarding"],
+    [
+      "no_candidates",
+      /nothing in the catalog matches your taste yet/i,
+      "/search",
+    ],
+    ["exhausted", /you've been through every recommendation/i, "/search"],
+  ] as const)(
+    "explains the `%s` empty state with its own copy and action",
+    (status, copy, href) => {
+      render(
+        <Recommendations result={{ kind: "loaded", status, items: [] }} />,
+      );
 
-    expect(screen.getByTestId("recommendations-empty")).toBeDefined();
+      const empty = screen.getByTestId("recommendations-empty");
+      expect(empty.textContent).toMatch(copy);
+      expect(empty.querySelector("a")?.getAttribute("href")).toBe(href);
+    },
+  );
+
+  it("shows a load error with a retry, never the 'rate more albums' copy", () => {
+    render(<Recommendations result={{ kind: "error" }} />);
+
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toMatch(/couldn't load your recommendations/i);
+    expect(alert.textContent).not.toMatch(/rate/i);
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
+    expect(refreshMock).toHaveBeenCalled();
+  });
+
+  it("shows the exhausted copy once the user dismisses the last card", async () => {
+    const [only] = ITEMS as [Recommendation, ...Recommendation[]];
+    render(
+      <Recommendations
+        result={{ kind: "loaded", status: "ok", items: [only] }}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Dismiss ${only.album.title}` }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId("recommendations-empty").textContent).toMatch(
+        /you've been through every recommendation/i,
+      ),
+    );
   });
 });

@@ -16,7 +16,7 @@ describe("RecommendationsController", () => {
   let controller: RecommendationsController;
 
   beforeEach(() => {
-    getRecommendations = vi.fn().mockResolvedValue([]);
+    getRecommendations = vi.fn().mockResolvedValue({ status: "ok", items: [] });
     dismiss = vi.fn().mockResolvedValue({
       id: REC_ID,
       status: RecommendationStatus.DISMISSED,

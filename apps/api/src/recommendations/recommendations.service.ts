@@ -4,32 +4,25 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { RecommendationStatus } from "@coda/db";
+import type {
+  RecommendationItem,
+  RecommendationReason,
+  RecommendationsResponse,
+  RecommendationsStatus,
+} from "@coda/types";
 import { PrismaService } from "../prisma/prisma.service.js";
-import { RecoGenerationService } from "./reco-generation.service.js";
+import {
+  RecoGenerationService,
+  type RecoGenerationOutcome,
+} from "./reco-generation.service.js";
 import { UUID_PATTERN } from "./recommendations.constants.js";
 
-/** The album a recommendation points at. */
-export interface RecommendationAlbum {
-  id: string;
-  title: string;
-  coverUrl: string | null;
-  releaseYear: number | null;
-  primaryArtistName: string;
-}
-
-/** Why an album was recommended (mirrors {@link import("./reco-generation.service.js").RecoReason}). */
-export interface RecommendationReason {
-  topGenre: string | null;
-  matchedArtist: boolean;
-}
-
-/** One surfaced recommendation for `/home`. */
-export interface RecommendationItem {
-  id: string;
-  score: number;
-  reason: RecommendationReason;
-  album: RecommendationAlbum;
-}
+export type {
+  RecommendationAlbum,
+  RecommendationItem,
+  RecommendationReason,
+  RecommendationsResponse,
+} from "@coda/types";
 
 interface RecommendationRow {
   id: string;
@@ -81,26 +74,33 @@ export class RecommendationsService {
   ) {}
 
   /**
-   * The caller's active recommendations, strongest score first. Empty when the
-   * local user is unsynced. When empty for a synced user, a synchronous
-   * generation is attempted once (cold-read fallback) before returning.
+   * The caller's active recommendations, strongest score first, with a
+   * `status` explaining an empty list (see `recommendationsStatusSchema`).
+   * When empty for a synced user, a synchronous generation is attempted once
+   * (cold-read fallback) before returning.
    */
-  async getRecommendations(clerkUserId: string): Promise<RecommendationItem[]> {
+  async getRecommendations(
+    clerkUserId: string,
+  ): Promise<RecommendationsResponse> {
     const userId = await this.resolveUserId(clerkUserId);
     if (userId === null) {
-      return [];
+      return { status: "needs_preferences", items: [] };
     }
 
-    let rows = await this.readActive(userId);
-    if (rows.length === 0) {
-      // Cold read: no precomputed recommendations yet. Generate on the spot so a
-      // freshly-onboarded user still sees results. Best-effort — if generation
-      // yields nothing (user not onboarded, or an empty catalog), return empty.
-      await this.generation.generateForUser(userId);
-      rows = await this.readActive(userId);
+    const rows = await this.readActive(userId);
+    if (rows.length > 0) {
+      return { status: "ok", items: rows.map((row) => this.toItem(row)) };
     }
 
-    return rows.map((row) => this.toItem(row));
+    // Cold read: no visible recommendations. Generate on the spot so a
+    // freshly-onboarded user (or one who just went through the whole list)
+    // still sees results, and keep the run's outcome to explain an empty one.
+    const { outcome } = await this.generation.generateForUser(userId);
+    const fresh = await this.readActive(userId);
+    if (fresh.length > 0) {
+      return { status: "ok", items: fresh.map((row) => this.toItem(row)) };
+    }
+    return { status: emptyStatus(outcome), items: [] };
   }
 
   /**
@@ -225,6 +225,23 @@ export class RecommendationsService {
       }
     }
     throw new BadRequestException("id must be a valid id.");
+  }
+}
+
+/**
+ * Maps an empty generation run to the status the UI explains. `generated` but
+ * still empty means the caller engaged with every fresh row between generation
+ * and read (read-time exclusion hid them all), which IS exhaustion.
+ */
+function emptyStatus(outcome: RecoGenerationOutcome): RecommendationsStatus {
+  switch (outcome) {
+    case "no_taste":
+      return "needs_preferences";
+    case "no_candidates":
+      return "no_candidates";
+    case "exhausted":
+    case "generated":
+      return "exhausted";
   }
 }
 

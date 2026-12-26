@@ -1,51 +1,56 @@
+import {
+  recommendationsResponseSchema,
+  type RecommendationAlbum,
+  type RecommendationItem,
+  type RecommendationReason,
+  type RecommendationsStatus,
+} from "@coda/types";
 import { getApiBaseUrl } from "./api-client";
 
-/** Why an album was recommended (mirrors the API's `RecommendationReason`). */
-export interface RecommendationReason {
-  /** Name of the strongest matched genre, or `null`. */
-  topGenre: string | null;
-  /** Whether the album's primary artist is one the user favors. */
-  matchedArtist: boolean;
-}
+export type {
+  RecommendationAlbum,
+  RecommendationReason,
+  RecommendationsStatus,
+};
 
-/** The album a recommendation points at (mirrors the API's `RecommendationAlbum`). */
-export interface RecommendationAlbum {
-  id: string;
-  title: string;
-  coverUrl: string | null;
-  releaseYear: number | null;
-  primaryArtistName: string;
-}
+/** One surfaced recommendation (the shared `RecommendationItem` contract). */
+export type Recommendation = RecommendationItem;
 
-/** One surfaced recommendation (mirrors the API's `RecommendationItem`). */
-export interface Recommendation {
-  id: string;
-  score: number;
-  reason: RecommendationReason;
-  album: RecommendationAlbum;
-}
+/**
+ * What `/home` gets back: either the list with the API's explanation of it, or
+ * an explicit error. Kept apart on purpose — collapsing a failure into an empty
+ * list would show "rate more albums" to a user whose real problem is a server
+ * or network error.
+ */
+export type RecommendationsResult =
+  | { kind: "loaded"; status: RecommendationsStatus; items: Recommendation[] }
+  | { kind: "error" };
+
+const LOAD_ERROR: RecommendationsResult = { kind: "error" };
 
 /**
  * Fetches the viewer's recommendations for `/home`, server-side, with their
- * Clerk token. A network failure or non-OK response fails safe to an empty list
- * rather than throwing during render (same posture as `fetchPopularAlbums`): the
- * home page still renders its shell + an empty state, and recommendations
- * populate on the next visit once generation has run.
+ * Clerk token. Never throws during render: a network failure, a non-OK
+ * response or a body that does not match the contract all resolve to
+ * `{ kind: "error" }`, which the island renders as a retryable error.
  */
 export async function fetchRecommendations(
   token: string | null,
-): Promise<Recommendation[]> {
+): Promise<RecommendationsResult> {
   try {
     const response = await fetch(`${getApiBaseUrl()}/recommendations`, {
       headers: { Authorization: `Bearer ${token ?? ""}` },
       cache: "no-store",
     });
     if (!response.ok) {
-      return [];
+      return LOAD_ERROR;
     }
-    return (await response.json()) as Recommendation[];
+    const parsed = recommendationsResponseSchema.safeParse(
+      await response.json(),
+    );
+    return parsed.success ? { kind: "loaded", ...parsed.data } : LOAD_ERROR;
   } catch {
-    return [];
+    return LOAD_ERROR;
   }
 }
 

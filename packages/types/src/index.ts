@@ -66,3 +66,58 @@ export const sitemapEntriesSchema = z.object({
   lists: z.array(sitemapEntrySchema),
 });
 export type SitemapEntries = z.infer<typeof sitemapEntriesSchema>;
+
+/** Why an album was recommended. */
+export const recommendationReasonSchema = z.object({
+  /** Name of the strongest matched genre, or `null`. */
+  topGenre: z.string().nullable(),
+  /** Whether the album's primary artist is one the user favors. */
+  matchedArtist: z.boolean(),
+});
+export type RecommendationReason = z.infer<typeof recommendationReasonSchema>;
+
+/** The album a recommendation points at. */
+export const recommendationAlbumSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  coverUrl: z.string().nullable(),
+  releaseYear: z.number().int().nullable(),
+  primaryArtistName: z.string(),
+});
+export type RecommendationAlbum = z.infer<typeof recommendationAlbumSchema>;
+
+/** One surfaced recommendation. */
+export const recommendationItemSchema = z.object({
+  id: z.string(),
+  score: z.number(),
+  reason: recommendationReasonSchema,
+  album: recommendationAlbumSchema,
+});
+export type RecommendationItem = z.infer<typeof recommendationItemSchema>;
+
+/**
+ * Why the recommendation list looks the way it does, so the UI never tells a
+ * user to "rate more albums" when the real cause is something else:
+ * - `ok`: there are recommendations (`items` is non-empty).
+ * - `needs_preferences`: no taste signal yet (not onboarded / not synced).
+ * - `no_candidates`: the catalog has nothing matching the user's taste.
+ * - `exhausted`: matching albums exist, but the user already listened to,
+ *   rated, saved or dismissed all of them.
+ * A server or network failure is NOT a status: the request itself fails.
+ */
+export const recommendationsStatusSchema = z.enum([
+  "ok",
+  "needs_preferences",
+  "no_candidates",
+  "exhausted",
+]);
+export type RecommendationsStatus = z.infer<typeof recommendationsStatusSchema>;
+
+/** `GET /recommendations` response body. */
+export const recommendationsResponseSchema = z.object({
+  status: recommendationsStatusSchema,
+  items: z.array(recommendationItemSchema),
+});
+export type RecommendationsResponse = z.infer<
+  typeof recommendationsResponseSchema
+>;

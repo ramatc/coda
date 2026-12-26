@@ -122,7 +122,9 @@ function mockFetch(
         return Promise.resolve(jsonResponse(feed));
       }
       if (url.includes("/recommendations")) {
-        return Promise.resolve(jsonResponse(recommendations));
+        return Promise.resolve(
+          jsonResponse({ status: "ok", items: recommendations }),
+        );
       }
       return Promise.reject(new Error(`Unexpected fetch: ${url}`));
     });

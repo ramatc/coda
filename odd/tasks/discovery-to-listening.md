@@ -15,8 +15,8 @@ Objective: connect recommendations, Want to Listen and the diary. Branch `feat/d
 ## Tasks
 
 - T1 S1-S3 — inline — done (see Log L2)
-- T2 S4 — inline — todo
-- T3 S5 — inline — blocked on decisions
+- T2 S4 — inline — done (see Log L4)
+- T3 S5 — inline — blocked on decision: rating on "Listened"
 - T4 S6 — inline — todo
 - T5 S7 — inline — blocked on scope decision
 
@@ -24,3 +24,5 @@ Objective: connect recommendations, Want to Listen and the diary. Branch `feat/d
 
 - L1 (2026-12-26) User request: "CODA — PRODUCT EVOLUTION & MUSIC DISCOVERY" brief, Sprint 1 only; plan approved with "Start the plan". Open decisions from plan §11 unanswered; started with T1, which depends on none of them.
 - L2 (2026-12-26) T1: readActive filters listens/ratings/wantToListen/userFavorites by caller (NOT EXISTS); generation excludes WTL; WTL mark/unmark, deleteListen, deleteRating enqueue debounced regen (best-effort). RED observed for 9 new cases, GREEN after. API suite: 736 pass, 1 fail `reviews.e2e.spec.ts` "creates a comment" timeout — also fails on base (pre-existing). Typecheck + lint green. Not run: postgres integration spec for the relation filter. Risk: none.
+- L3 (2026-12-26) User approved card copy: "Save" / "Listened" / "Not for me", toast "Saved to your queue · Undo". UI copy stays English.
+- L4 (2026-12-26) T2: `GET /recommendations` now returns `{ status, items }` (contract in `@coda/types`: ok | needs_preferences | no_candidates | exhausted); generation reports `outcome` (one extra `album.count` only on the empty path). Web `fetchRecommendations` returns `{ kind: "loaded", ... } | { kind: "error" }` (zod-validated); island renders per-status empty copy + action and a retryable error. "generating" dropped: the cold read generates synchronously, so it never reaches the UI. RED observed (18 api, 15 web), GREEN after. Web 680 pass; api 746 pass + same pre-existing reviews.e2e timeout; typecheck/lint/build green. Risk: none (only consumer updated in the same commit).

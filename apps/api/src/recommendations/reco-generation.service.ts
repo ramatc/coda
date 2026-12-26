@@ -18,7 +18,17 @@ export interface RecoGenerationResult {
   generated: number;
   /** Number of stale `ACTIVE` recommendations pruned (no longer in the top set). */
   pruned: number;
+  /**
+   * Why the run produced what it did, so the read path can explain an empty
+   * list: `no_taste` (no genre preferences), `no_candidates` (nothing in the
+   * catalog matches the user's top genres), `exhausted` (matches exist but the
+   * user already engaged with or dismissed all of them), or `generated`.
+   */
+  outcome: RecoGenerationOutcome;
 }
+
+export type RecoGenerationOutcome =
+  "generated" | "no_taste" | "no_candidates" | "exhausted";
 
 /** The per-recommendation "why" snapshot persisted to `Recommendation.reason`. */
 export interface RecoReason {
@@ -165,7 +175,7 @@ export class RecoGenerationService {
     // arbitrary popular albums. Onboarding guarantees >= MIN_GENRES before a user
     // reaches /home, so this only trips for a not-yet-onboarded account.
     if (taste.genreWeight.size === 0 || taste.topGenreIds.length === 0) {
-      return { generated: 0, pruned: 0 };
+      return { generated: 0, pruned: 0, outcome: "no_taste" };
     }
 
     const excludedAlbumIds = await this.collectExcludedAlbumIds(userId);
@@ -175,7 +185,21 @@ export class RecoGenerationService {
     );
     if (candidates.length === 0) {
       const pruned = await this.pruneStale(userId, []);
-      return { generated: 0, pruned };
+      // Only on this (rare) empty path: one count tells "catalog has nothing
+      // for this taste" apart from "user already went through all of it".
+      const matching =
+        excludedAlbumIds.length === 0
+          ? 0
+          : await this.prisma.client.album.count({
+              where: {
+                genres: { some: { genreId: { in: taste.topGenreIds } } },
+              },
+            });
+      return {
+        generated: 0,
+        pruned,
+        outcome: matching > 0 ? "exhausted" : "no_candidates",
+      };
     }
 
     const genreNameById = await this.fetchGenreNames(taste.topGenreIds);
@@ -192,7 +216,7 @@ export class RecoGenerationService {
       .slice(0, MAX_ACTIVE_RECOMMENDATIONS);
 
     const pruned = await this.persist(userId, top);
-    return { generated: top.length, pruned };
+    return { generated: top.length, pruned, outcome: "generated" };
   }
 
   /**
