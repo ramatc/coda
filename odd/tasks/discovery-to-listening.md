@@ -17,7 +17,7 @@ Objective: connect recommendations, Want to Listen and the diary. Branch `feat/d
 - T1 S1-S3 — inline — done (see Log L2)
 - T2 S4 — inline — done (see Log L4)
 - T3 S5 — inline — done (see Log L6)
-- T4 S6 — inline — todo
+- T4 S6 — inline — done (see Log L7)
 - T5 S7 — inline — blocked on scope decision
 
 ## Log
@@ -28,3 +28,4 @@ Objective: connect recommendations, Want to Listen and the diary. Branch `feat/d
 - L4 (2026-12-26) T2: `GET /recommendations` now returns `{ status, items }` (contract in `@coda/types`: ok | needs_preferences | no_candidates | exhausted); generation reports `outcome` (one extra `album.count` only on the empty path). Web `fetchRecommendations` returns `{ kind: "loaded", ... } | { kind: "error" }` (zod-validated); island renders per-status empty copy + action and a retryable error. "generating" dropped: the cold read generates synchronously, so it never reaches the UI. RED observed (18 api, 15 web), GREEN after. Web 680 pass; api 746 pass + same pre-existing reviews.e2e timeout; typecheck/lint/build green. Risk: none (only consumer updated in the same commit).
 - L5 (2026-12-26) User decision: "Se ofrece valorara el disco en ese momento, pero no es obligatorio, al igual que en letterboxd".
 - L6 (2026-12-26) T3: card actions Save (primary, optimistic + 5 s Undo notice, 409 treated as saved, rollback on error), Listened (logs listen then optional RatingScale + Skip), Not for me (dismiss). Reuses `markWantToListen`/`unmarkWantToListen`, `markListened`/`rateAlbum`, `buttonVariants`, lucide icons. RED 13, GREEN; web 688 pass; typecheck/lint/build green. Not done: browser check at 390/768/1440 and keyboard pass in a real browser. Risk: none.
+- L7 (2026-12-26) T4: "Your queue" strip under For your ears (`ListeningQueue`): latest 6 saved albums (covers link to detail), Listened (+ optional rating via shared `RateAfterListen`), Remove (optimistic, rollback), "See all" -> `/u/{username}`; hidden when empty. No API change: `fetchViewerProfile` + public auto-resolved WTL endpoint. RED 7, GREEN; web 696 pass; typecheck/lint/build green. Not done: real-browser check. Risk: none.

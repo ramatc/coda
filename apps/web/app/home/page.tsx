@@ -6,6 +6,8 @@ import {
   resolveOnboardingRedirect,
 } from "../../lib/onboarding";
 import { fetchRecommendations } from "../../lib/recommendations";
+import { fetchViewerProfile } from "../../lib/lists";
+import { fetchWantToListen } from "../../lib/want-to-listen";
 import { fetchPopularAlbums } from "../../lib/search";
 import { fetchFeed, INVALID_CURSOR } from "../../lib/feed";
 import {
@@ -13,6 +15,7 @@ import {
   INVALID_CURSOR as INVALID_ACTIVITY_CURSOR,
 } from "../../lib/activity";
 import { Recommendations } from "./recommendations";
+import { ListeningQueue } from "./listening-queue";
 import { PopularRow } from "./popular-row";
 import { FriendsPreview } from "./friends-preview";
 import { RightSidebar } from "./right-sidebar";
@@ -32,14 +35,18 @@ const RECENTLY_LOGGED_COUNT = 3;
  *
  * Editorial/discovery dashboard, NOT an infinite timeline — the full
  * followed-activity stream stays at `/activity` and `/feed`. Every section
- * reuses an existing, UNMODIFIED endpoint (no backend change in this pass):
+ * reuses an existing endpoint:
  *  - "Popular" reuses `GET /search/popular` (the same data the discover page
  *    shows). That endpoint orders by a static, global `popularityScore` — NOT
  *    time-windowed — so the heading says "Popular", not "this week", rather
  *    than claim a freshness the data doesn't have.
  *  - "New from friends" reuses `GET /feed`'s first page, sliced client-side to
  *    a small preview, linking out to the full `/feed` for the rest.
- *  - "For your ears" is the existing {@link Recommendations} island, unchanged.
+ *  - "For your ears" is the {@link Recommendations} island (Save / Listened /
+ *    Not for me on each card).
+ *  - "Your queue" ({@link ListeningQueue}) reuses the public
+ *    `GET /users/:username/want-to-listen` (already auto-resolved) for the
+ *    viewer, capped to a short strip; hidden when empty.
  *  - "Recently logged" (sidebar) reuses `GET /me/activity`'s first page, the
  *    viewer's OWN activity — distinct from `/feed`'s followed-users activity.
  * "Popular with people you follow" and "Lists worth exploring" (main column),
@@ -62,13 +69,18 @@ export default async function HomePage() {
     redirect(redirectTo);
   }
 
-  const [popularAlbums, feedPage, recommendations, activityPage] =
+  const [popularAlbums, feedPage, recommendations, activityPage, profile] =
     await Promise.all([
       fetchPopularAlbums(token),
       fetchFeed(token),
       fetchRecommendations(token),
       fetchActivity(token),
+      fetchViewerProfile(token),
     ]);
+  // The queue is keyed by username, so it waits on the profile. Both helpers
+  // fail safe (null / []), and an empty queue renders nothing, so a failure
+  // here only drops the strip — never the page.
+  const queue = profile ? await fetchWantToListen(token, profile.username) : [];
 
   const friendsPreview =
     feedPage === INVALID_CURSOR
@@ -120,6 +132,13 @@ export default async function HomePage() {
             </h2>
             <Recommendations result={recommendations} />
           </section>
+
+          {profile ? (
+            <ListeningQueue
+              entries={queue}
+              seeAllHref={`/u/${profile.username}`}
+            />
+          ) : null}
         </main>
 
         <div className="lg:w-[28%] lg:shrink-0">
