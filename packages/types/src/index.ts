@@ -155,3 +155,80 @@ export const productEventsRequestSchema = z.object({
     .max(MAX_PRODUCT_EVENTS_PER_REQUEST),
 });
 export type ProductEventsRequest = z.infer<typeof productEventsRequestSchema>;
+
+/**
+ * Artist page contract (`GET /artists/:id`). The public part is identical for
+ * every caller; everything derived from the caller lives in `viewer`, which is
+ * `null` for anonymous visitors, so a shared response never carries personal
+ * data. Every field comes from catalog rows: nothing is synthesized.
+ */
+export const ARTIST_TOP_RATED_MIN_RATINGS = 3;
+
+export const artistGenreSchema = z.object({
+  slug: z.string(),
+  name: z.string(),
+});
+export type ArtistGenre = z.infer<typeof artistGenreSchema>;
+
+export const artistTopRatedAlbumSchema = z.object({
+  id: z.string().uuid(),
+  title: z.string(),
+  coverUrl: z.string().nullable(),
+  releaseYear: z.number().int().nullable(),
+  average: z.number(),
+  ratingCount: z.number().int(),
+});
+export type ArtistTopRatedAlbum = z.infer<typeof artistTopRatedAlbumSchema>;
+
+export const artistReviewSchema = z.object({
+  id: z.string().uuid(),
+  body: z.string(),
+  score: z.number().int(),
+  createdAt: z.string(),
+  likeCount: z.number().int(),
+  album: z.object({
+    id: z.string().uuid(),
+    title: z.string(),
+    coverUrl: z.string().nullable(),
+  }),
+  author: z.object({
+    username: z.string(),
+    displayName: z.string(),
+    avatarUrl: z.string().nullable(),
+  }),
+});
+export type ArtistReview = z.infer<typeof artistReviewSchema>;
+
+export const artistViewerSchema = z.object({
+  /** Albums listened to or rated (the Sprint 1 "resolved" predicate). */
+  listenedCount: z.number().int(),
+  ratedCount: z.number().int(),
+  /** Mean of the viewer's ratings for this artist, `null` when unrated. */
+  averageScore: z.number().nullable(),
+  /** Saved to Want to Listen and not resolved yet. */
+  savedCount: z.number().int(),
+  favoriteAlbum: z
+    .object({
+      id: z.string().uuid(),
+      title: z.string(),
+      score: z.number().int(),
+    })
+    .nullable(),
+  /** Reviews by people the viewer follows, newest first. */
+  followingReviews: z.array(artistReviewSchema),
+});
+export type ArtistViewer = z.infer<typeof artistViewerSchema>;
+
+export const artistDetailSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  imageUrl: z.string().nullable(),
+  genres: z.array(artistGenreSchema),
+  albumCount: z.number().int(),
+  /** Up to four album covers, for the header when there is no image. */
+  coverMosaic: z.array(z.string()),
+  topRated: z.array(artistTopRatedAlbumSchema),
+  featuredReviews: z.array(artistReviewSchema),
+  viewer: artistViewerSchema.nullable(),
+});
+export type ArtistDetail = z.infer<typeof artistDetailSchema>;

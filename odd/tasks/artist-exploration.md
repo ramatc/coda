@@ -1,0 +1,32 @@
+# Artist Exploration (Sprint 2)
+
+Objective: artist page + interactive discography + cross navigation. Branch `feat/artist-exploration`. Delivery: ask-on-risk, one PR per task. Runner: vitest.
+
+## Specs
+
+- S1 (2.1) `/artists/[id]`: "Nombre del artista. Imagen cuando esté disponible. Géneros musicales. Discografía. Álbumes mejor valorados. Estadísticas personales del usuario. Álbumes todavía no escuchados. Reseñas destacadas de la comunidad." "Utilizar únicamente información real disponible en el catálogo." "No inventar imágenes, biografías, métricas ni información musical."
+- S2 (2.2) Sort "Más recientes. Más antiguos. Mejor valorados. Popularidad."; filter "Todos. Escuchados. Sin escuchar. Guardados."; pagination, empty states, large discographies; actions: save, log listen, personal rating, album detail.
+- S3 (2.3) Artist names navigable from search, album cards, album detail, recommendations, lists, feed, activity, profile; no nested links.
+- S4 (2.4) Public, metadata, OG, canonical, sitemap, 404, sign-in keeps context. "Garantizar que la información personalizada de un usuario nunca se exponga mediante respuestas públicas o cachés compartidas."
+- S5 (2.5) Editorial, cover-led, mobile-first visual direction.
+- S6 (2.6) Personal stats only when backed by data.
+- S7 (2.7) Acceptance criteria list (no N+1, tests, a11y, reduced motion, lint/typecheck/build).
+
+Approved decisions (L2): popularity sort hidden if `popularityScore` is mostly 0 (verify in DB); top rated needs >= 3 ratings; featured reviews = followed users first (viewer block), then community by likes; URL by id; no-image fallback = 4-cover mosaic. "Unknown Artist" → 404.
+
+## Tasks
+
+- T1 S1,S4,S6 — `@coda/types` contract + `GET /artists/:id` — inline — done (see L3)
+- T2 S2 — `GET /artists/:id/albums` sort/filter/cursor — inline — pending
+- T3 S1,S4,S5,S6 — web page `/artists/[id]` — inline — pending
+- T4 S2 — interactive discography + reused actions — inline — pending
+- T5 S3 — `ArtistLink`, search + album detail — inline — pending
+- T6 S3 — remaining surfaces (8 nested) — inline — pending
+- T7 S4 — sitemap — inline — pending
+- T8 S7 — browser pass 390/768/1440, keyboard, docs — pending
+
+## Log
+
+- L1 (2026-12-26) User request: Sprint 2 brief "CODA — PRODUCT EVOLUTION & MUSIC DISCOVERY" (Phase 0+1 only, wait for approval). Proposal delivered; see `docs/product-evolution-roadmap.md`.
+- L2 (2026-12-26) User: "Sigamos" — accepted the proposal and its five recommended decisions; start T1.
+- L3 (2026-12-26) T1: `artistDetailSchema` in `@coda/types`; `ArtistsModule` with `GET /artists/:id` (`@Public` + `OptionalClerkGuard`, `Cache-Control: private, no-store`, `Vary: Authorization`). The public part is the same for every caller: genres (album weight sum, top 3), cover mosaic (4), top rated (>= 3 ratings, top 5), featured non-spoiler reviews (by likes). `viewer` is null when anonymous or unsynced: listened = listened OR rated, rated, average, pending saved, favorite, and reviews by followed users. Unknown Artist placeholder → 404. 9 queries, constant in discography size. RED observed (module missing); 13 unit + 4 e2e GREEN; `artists.postgres.spec.ts` 1/1 on coda_scratch; api 772 pass, types 7; lint/typecheck green. Risk: none (additive public route; exported a constant).
