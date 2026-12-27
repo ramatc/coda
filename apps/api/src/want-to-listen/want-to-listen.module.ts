@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { RecommendationsModule } from "../recommendations/recommendations.module.js";
 import { WantToListenController } from "./want-to-listen.controller.js";
 import { WantToListenService } from "./want-to-listen.service.js";
 
@@ -9,9 +10,11 @@ import { WantToListenService } from "./want-to-listen.service.js";
  * auto-resolve). Decoupled from the `lists` module on purpose — a backlog is a
  * different domain from a curated list (no ordering, no visibility flags).
  * Reuses the additive `WantToListen` model. Runs behind the global `ClerkGuard`;
- * `PrismaService` comes from the global PrismaModule.
+ * `PrismaService` comes from the global PrismaModule; `RecoQueue` comes from
+ * `RecommendationsModule` so backlog changes refresh recommendations.
  */
 @Module({
+  imports: [RecommendationsModule],
   controllers: [WantToListenController],
   providers: [WantToListenService],
 })

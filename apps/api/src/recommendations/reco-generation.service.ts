@@ -280,9 +280,12 @@ export class RecoGenerationService {
    * a dismissed recommendation never reappears). Favorites are already excluded
    * transitively — a favorited album is either listened/rated or, if not, still
    * a poor recommendation — but we exclude them explicitly for clarity.
+   * Want-to-listen albums are excluded too: a saved album is already on the
+   * user's radar, so it must not occupy a slot reserved for NEW discovery.
+   * Unsaving it re-admits it on the next run unless another exclusion applies.
    */
   private async collectExcludedAlbumIds(userId: string): Promise<string[]> {
-    const [listens, ratings, favorites, dismissed] = await Promise.all([
+    const [listens, ratings, favorites, saved, dismissed] = await Promise.all([
       this.prisma.client.listen.findMany({
         where: { userId },
         select: { albumId: true },
@@ -295,6 +298,10 @@ export class RecoGenerationService {
         where: { userId },
         select: { albumId: true },
       }),
+      this.prisma.client.wantToListen.findMany({
+        where: { userId },
+        select: { albumId: true },
+      }),
       this.prisma.client.recommendation.findMany({
         where: { userId, status: RecommendationStatus.DISMISSED },
         select: { albumId: true },
@@ -302,7 +309,13 @@ export class RecoGenerationService {
     ]);
 
     const excluded = new Set<string>();
-    for (const row of [...listens, ...ratings, ...favorites, ...dismissed]) {
+    for (const row of [
+      ...listens,
+      ...ratings,
+      ...favorites,
+      ...saved,
+      ...dismissed,
+    ]) {
       excluded.add(row.albumId);
     }
     return [...excluded];

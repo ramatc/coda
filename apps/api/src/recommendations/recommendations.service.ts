@@ -134,10 +134,29 @@ export class RecommendationsService {
     return { id, status: RecommendationStatus.DISMISSED };
   }
 
-  /** Reads the caller's `ACTIVE` recommendations, strongest score first. */
+  /**
+   * Reads the caller's `ACTIVE` recommendations, strongest score first.
+   *
+   * Read-time exclusion: an album the caller listened to, rated, saved to
+   * want-to-listen or favorited AFTER the last generation run is filtered out
+   * here (`NOT EXISTS` per relation), so it disappears the moment that write
+   * commits instead of waiting for the debounced regeneration. This also makes
+   * the read immune to an in-flight generation job that computed its top set
+   * before the write landed.
+   */
   private async readActive(userId: string): Promise<RecommendationRow[]> {
+    const byCaller = { none: { userId } };
     return this.prisma.client.recommendation.findMany({
-      where: { userId, status: RecommendationStatus.ACTIVE },
+      where: {
+        userId,
+        status: RecommendationStatus.ACTIVE,
+        album: {
+          listens: byCaller,
+          ratings: byCaller,
+          wantToListen: byCaller,
+          userFavorites: byCaller,
+        },
+      },
       orderBy: [{ score: "desc" }, { generatedAt: "desc" }],
       select: {
         id: true,

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BadRequestException,
   ConflictException,
@@ -7,6 +7,7 @@ import {
 import { Prisma } from "@coda/db";
 import { WantToListenService } from "../src/want-to-listen/want-to-listen.service.js";
 import type { PrismaService } from "../src/prisma/prisma.service.js";
+import type { RecoQueue } from "../src/recommendations/reco.queue.js";
 
 const OWNER_CLERK = "clerk_owner";
 const OWNER_ID = "11111111-1111-4111-8111-111111111111";
@@ -203,10 +204,14 @@ function createFakePrisma() {
 describe("WantToListenService", () => {
   let fake: ReturnType<typeof createFakePrisma>;
   let service: WantToListenService;
+  let enqueueDebouncedGeneration: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     fake = createFakePrisma();
-    service = new WantToListenService(fake.prisma);
+    enqueueDebouncedGeneration = vi.fn().mockResolvedValue(undefined);
+    service = new WantToListenService(fake.prisma, {
+      enqueueDebouncedGeneration,
+    } as unknown as RecoQueue);
     fake.usersByClerk.set(OWNER_CLERK, OWNER_ID);
     fake.usersByClerk.set(OTHER_CLERK, OTHER_ID);
     fake.usersByUsername.set(OWNER_USERNAME, OWNER_ID);
@@ -224,6 +229,20 @@ describe("WantToListenService", () => {
   }
 
   describe("markAlbum", () => {
+    it("triggers a debounced recommendation refresh for the caller", async () => {
+      await service.markAlbum(OWNER_CLERK, { albumId: ALBUM_ID });
+
+      expect(enqueueDebouncedGeneration).toHaveBeenCalledWith(OWNER_ID);
+    });
+
+    it("still saves the album when the recommendation trigger throws (best-effort)", async () => {
+      enqueueDebouncedGeneration.mockRejectedValueOnce(new Error("redis down"));
+
+      await service.markAlbum(OWNER_CLERK, { albumId: ALBUM_ID });
+
+      expect(fake.wants).toHaveLength(1);
+    });
+
     it("creates a caller-scoped row and returns it", async () => {
       const row = await service.markAlbum(OWNER_CLERK, { albumId: ALBUM_ID });
 
@@ -270,6 +289,22 @@ describe("WantToListenService", () => {
   });
 
   describe("unmarkAlbum", () => {
+    it("triggers a debounced recommendation refresh so the album can be re-admitted", async () => {
+      seedWant({ userId: OWNER_ID, albumId: ALBUM_ID });
+
+      await service.unmarkAlbum(OWNER_CLERK, ALBUM_ID);
+
+      expect(enqueueDebouncedGeneration).toHaveBeenCalledWith(OWNER_ID);
+    });
+
+    it("does not trigger a refresh when there was nothing to remove", async () => {
+      await expect(
+        service.unmarkAlbum(OWNER_CLERK, ALBUM_ID),
+      ).rejects.toThrow();
+
+      expect(enqueueDebouncedGeneration).not.toHaveBeenCalled();
+    });
+
     it("deletes the caller's own row", async () => {
       seedWant({ userId: OWNER_ID, albumId: ALBUM_ID });
 

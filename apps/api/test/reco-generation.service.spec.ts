@@ -53,6 +53,7 @@ function createFakePrisma() {
   const albumFavorites: { albumId: string }[] = [];
   const ratings: { albumId: string; score: number }[] = [];
   const listens: { albumId: string }[] = [];
+  const wantToListen: { albumId: string }[] = [];
   const albums: AlbumFixture[] = [];
   const genres = new Map<string, string>();
   const recos = new Map<string, RecoRow>();
@@ -73,6 +74,9 @@ function createFakePrisma() {
     },
     listen: {
       findMany: async () => listens.map((l) => ({ ...l })),
+    },
+    wantToListen: {
+      findMany: async () => wantToListen.map((w) => ({ ...w })),
     },
     genre: {
       findMany: async (args: { where: { id: { in: string[] } } }) =>
@@ -202,6 +206,7 @@ function createFakePrisma() {
     albumFavorites,
     ratings,
     listens,
+    wantToListen,
     albums,
     genres,
     recos,
@@ -318,6 +323,18 @@ describe("RecoGenerationService", () => {
     expect(ids).not.toContain(ALBUM_LISTENED);
     expect(ids).not.toContain(ALBUM_GENRE_ONLY);
     expect(ids).toContain(ALBUM_MATCH);
+  });
+
+  it("excludes albums the user saved to want-to-listen, and re-admits them once unsaved", async () => {
+    seedCatalog(fake);
+    fake.wantToListen.push({ albumId: ALBUM_MATCH });
+
+    await service.generateForUser(USER_ID);
+    expect(activeAlbumIds(fake)).not.toContain(ALBUM_MATCH);
+
+    fake.wantToListen.length = 0;
+    await service.generateForUser(USER_ID);
+    expect(activeAlbumIds(fake)).toContain(ALBUM_MATCH);
   });
 
   it("never re-surfaces a dismissed album, and leaves the dismissal intact", async () => {

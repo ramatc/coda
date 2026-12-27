@@ -526,6 +526,28 @@ describe("TrackingService", () => {
   });
 
   describe("deleteListen", () => {
+    it("triggers a debounced recommendation refresh so the album can be re-admitted", async () => {
+      const listen = await service.markListened("clerk_1", ALBUM_ID);
+      recoQueue.enqueueDebouncedGeneration.mockClear();
+
+      await service.deleteListen("clerk_1", listen.id);
+
+      expect(recoQueue.enqueueDebouncedGeneration).toHaveBeenCalledWith(
+        "user_1",
+      );
+    });
+
+    it("still deletes the listen when the recommendation trigger throws (best-effort)", async () => {
+      const listen = await service.markListened("clerk_1", ALBUM_ID);
+      recoQueue.enqueueDebouncedGeneration.mockRejectedValueOnce(
+        new Error("redis down"),
+      );
+
+      await service.deleteListen("clerk_1", listen.id);
+
+      expect(fake.listens).toHaveLength(0);
+    });
+
     it("removes the listen and its ActivityEvent(s)", async () => {
       const listen = await service.markListened("clerk_1", ALBUM_ID);
       expect(fake.activity).toHaveLength(1);
@@ -736,6 +758,17 @@ describe("TrackingService", () => {
   });
 
   describe("deleteRating", () => {
+    it("triggers a debounced recommendation refresh so the album can be re-admitted", async () => {
+      await service.rateAlbum("clerk_1", { albumId: ALBUM_ID, score: 8 });
+      recoQueue.enqueueDebouncedGeneration.mockClear();
+
+      await service.deleteRating("clerk_1", ALBUM_ID);
+
+      expect(recoQueue.enqueueDebouncedGeneration).toHaveBeenCalledWith(
+        "user_1",
+      );
+    });
+
     it("explicitly deletes the associated RATING ActivityEvent — no orphan with a null ratingId remains", async () => {
       await service.rateAlbum("clerk_1", { albumId: ALBUM_ID, score: 8 });
       expect(fake.activity).toHaveLength(1);
