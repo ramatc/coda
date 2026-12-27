@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { albumHref, type PopularAlbum } from "../../lib/search";
+import { ArtistLink } from "../artists/artist-link";
 
 interface TrendingSectionProps {
   albums: PopularAlbum[];
@@ -44,7 +45,10 @@ export function TrendingSection({ albums }: TrendingSectionProps) {
         ) : (
           <ul className="scrollbar-hide flex gap-4 overflow-x-auto pb-1 lg:grid lg:grid-cols-6 lg:gap-5 lg:overflow-visible lg:pb-0">
             {albums.map((album) => (
-              <li key={album.id} className="w-36 shrink-0 lg:w-full">
+              <li
+                key={album.id}
+                className="flex w-36 shrink-0 flex-col gap-2 lg:w-full"
+              >
                 <Link
                   href={albumHref(album.id)}
                   className="group flex flex-col gap-2"
@@ -69,10 +73,12 @@ export function TrendingSection({ albums }: TrendingSectionProps) {
                   <span className="line-clamp-1 text-sm font-medium text-text-primary group-hover:underline">
                     {album.title}
                   </span>
-                  <span className="line-clamp-1 text-xs text-text-secondary">
-                    {album.primaryArtistName}
-                  </span>
                 </Link>
+                <ArtistLink
+                  id={album.primaryArtistId ?? null}
+                  name={album.primaryArtistName}
+                  className="line-clamp-1 w-fit max-w-full text-xs text-text-secondary"
+                />
               </li>
             ))}
           </ul>

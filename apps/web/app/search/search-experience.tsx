@@ -24,6 +24,7 @@ function popularToAlbum(album: PopularAlbum): AlbumSearchResult {
     id: album.id,
     title: album.title,
     primaryArtistName: album.primaryArtistName,
+    primaryArtistId: album.primaryArtistId ?? null,
     coverUrl: album.coverUrl,
     releaseYear: null,
   };

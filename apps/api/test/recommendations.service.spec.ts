@@ -24,7 +24,7 @@ interface RecoRow {
     title: string;
     coverUrl: string | null;
     releaseDate: Date | null;
-    primaryArtist: { name: string };
+    primaryArtist: { id: string; name: string };
   };
 }
 
@@ -111,7 +111,7 @@ function pushReco(
       title: "OK Computer",
       coverUrl: null,
       releaseDate: new Date("1997-06-16T00:00:00.000Z"),
-      primaryArtist: { name: "Radiohead" },
+      primaryArtist: { id: "artist-1", name: "Radiohead" },
     },
     ...overrides,
   });
@@ -145,6 +145,7 @@ describe("RecommendationsService", () => {
     expect(items.map((i) => i.id)).toEqual([REC_2, REC_1]);
     expect(items[0].album.releaseYear).toBe(1997);
     expect(items[0].album.primaryArtistName).toBe("Radiohead");
+    expect(items[0].album.primaryArtistId).toBe("artist-1");
     expect(items[0].reason).toEqual({ topGenre: "Rock", matchedArtist: true });
     // Recommendations already existed → no cold-read generation triggered.
     expect(generation.generateForUser).not.toHaveBeenCalled();
@@ -162,7 +163,7 @@ describe("RecommendationsService", () => {
           title: "Kid A",
           coverUrl: null,
           releaseDate: null,
-          primaryArtist: { name: "Radiohead" },
+          primaryArtist: { id: "artist-1", name: "Radiohead" },
         },
       });
       fake.engage(relation, USER_ID, "album-1");

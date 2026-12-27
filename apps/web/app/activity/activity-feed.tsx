@@ -5,6 +5,7 @@ import {
   likeCountLabel,
   reviewPath,
 } from "../../lib/reviews";
+import { ArtistLink } from "../artists/artist-link";
 
 interface ActivityFeedProps {
   items: ActivityItem[];
@@ -111,10 +112,7 @@ export function ActivityFeed({ items }: ActivityFeedProps) {
     <ul className="flex flex-col divide-y divide-border-subtle">
       {items.map((item) => (
         <li key={item.id} className="flex flex-col gap-1 py-3">
-          <Link
-            href={`/albums/${item.album.id}`}
-            className="flex items-center gap-4 rounded-card p-2 hover:bg-surface-2"
-          >
+          <div className="relative flex items-center gap-4 rounded-card p-2 hover:bg-surface-2">
             {item.album.coverUrl ? (
               // Remote cover art rendered with a plain <img>; next/image
               // remote-pattern config is deferred (same as the search grid).
@@ -136,10 +134,18 @@ export function ActivityFeed({ items }: ActivityFeedProps) {
               <span className="text-sm font-medium text-text-secondary">
                 {activityLabel(item)}
               </span>
-              <span className="text-sm font-semibold">{item.album.title}</span>
-              <span className="text-xs opacity-70">
-                {item.album.primaryArtistName}
-              </span>
+              {/* Stretched over the row, so the whole body opens the album. */}
+              <Link
+                href={`/albums/${item.album.id}`}
+                className="text-sm font-semibold after:absolute after:inset-0"
+              >
+                {item.album.title}
+              </Link>
+              <ArtistLink
+                id={item.album.primaryArtistId ?? null}
+                name={item.album.primaryArtistName}
+                className="w-fit text-xs opacity-70 [&[href]]:relative [&[href]]:z-10"
+              />
             </div>
             <time
               dateTime={item.occurredAt}
@@ -147,7 +153,7 @@ export function ActivityFeed({ items }: ActivityFeedProps) {
             >
               {item.occurredAt.slice(0, 10)}
             </time>
-          </Link>
+          </div>
           <ReviewCounts item={item} />
         </li>
       ))}

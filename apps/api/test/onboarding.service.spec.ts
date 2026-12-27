@@ -227,7 +227,10 @@ function createFakePrisma(): {
             )
             .map((a) => ({
               ...a,
-              primaryArtist: { name: a.primaryArtistName ?? "Unknown" },
+              primaryArtist: {
+                id: a.primaryArtistId ?? "unknown-artist",
+                name: a.primaryArtistName ?? "Unknown",
+              },
             }));
         }
         const needle = args.where.title?.contains.toLowerCase() ?? "";
@@ -235,7 +238,10 @@ function createFakePrisma(): {
           .filter((a) => (a.title ?? "").toLowerCase().includes(needle))
           .map((a) => ({
             ...a,
-            primaryArtist: { name: a.primaryArtistName ?? "Unknown" },
+            primaryArtist: {
+              id: a.primaryArtistId ?? "unknown-artist",
+              name: a.primaryArtistName ?? "Unknown",
+            },
           }));
       },
     },
@@ -653,9 +659,21 @@ describe("OnboardingService", () => {
           id: JAZZ_ALBUM_ID,
           title: "Dummy",
           coverUrl: "https://example.test/dummy.jpg",
+          primaryArtistId: ARTIST_2_ID,
           primaryArtistName: "Portishead",
         },
       ]);
+    });
+
+    it("searchAlbums returns each album's primary artist id", async () => {
+      const results = await service.searchAlbums("computer");
+      expect(results).toContainEqual(
+        expect.objectContaining({
+          id: ROCK_ALBUM_ID,
+          primaryArtistId: ARTIST_1_ID,
+          primaryArtistName: "Radiohead",
+        }),
+      );
     });
 
     it("suggestArtists/suggestAlbums match across multiple selected genres", async () => {

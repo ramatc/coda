@@ -134,6 +134,7 @@ describe("SearchSyncService", () => {
     expect(hits).toHaveLength(1);
     expect(hits[0].id).toBe("album-1");
     expect(hits[0].primaryArtistName).toBe("Radiohead");
+    expect(hits[0].primaryArtistId).toBe("artist-1");
     expect(hits[0].genreNames).toEqual(["Alternative Rock"]);
     expect(hits[0].genreSlugs).toEqual(["alternative-rock"]);
     expect(hits[0].releaseYear).toBe(1997);

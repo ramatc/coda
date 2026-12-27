@@ -26,13 +26,13 @@ const POPULAR_ROWS = [
     id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     title: "OK Computer",
     coverUrl: null,
-    primaryArtist: { name: "Radiohead" },
+    primaryArtist: { id: "artist-1", name: "Radiohead" },
   },
   {
     id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
     title: "In Rainbows",
     coverUrl: "https://cdn.example/in-rainbows.jpg",
-    primaryArtist: { name: "Radiohead" },
+    primaryArtist: { id: "artist-1", name: "Radiohead" },
   },
 ];
 
@@ -120,7 +120,10 @@ describe("Search API (e2e)", () => {
 
     expect(res.status).toBe(200);
     expect(res.body.query).toBe("radiohead");
-    expect(res.body.albums).toEqual([{ id: "a1", title: "OK Computer" }]);
+    // A document indexed before the field existed reads back as `null`.
+    expect(res.body.albums).toEqual([
+      { id: "a1", title: "OK Computer", primaryArtistId: null },
+    ]);
     expect(fakeMeili.searchAlbums).toHaveBeenCalledTimes(1);
   });
 
@@ -144,12 +147,14 @@ describe("Search API (e2e)", () => {
         id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         title: "OK Computer",
         coverUrl: null,
+        primaryArtistId: "artist-1",
         primaryArtistName: "Radiohead",
       },
       {
         id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
         title: "In Rainbows",
         coverUrl: "https://cdn.example/in-rainbows.jpg",
+        primaryArtistId: "artist-1",
         primaryArtistName: "Radiohead",
       },
     ]);
@@ -167,6 +172,7 @@ describe("Search API (e2e)", () => {
         id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         title: "OK Computer",
         coverUrl: null,
+        primaryArtistId: "artist-1",
         primaryArtistName: "Radiohead",
       },
     ]);

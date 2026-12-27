@@ -6,6 +6,7 @@ import {
   type ListDetail,
   type ListItem,
 } from "../../../lib/lists";
+import { ArtistLink } from "../../artists/artist-link";
 
 interface ListDetailViewProps {
   list: ListDetail;
@@ -132,7 +133,11 @@ function ReadOnlyItems({ items }: { items: ListItem[] }) {
             <Link href={`/albums/${item.album.id}`} className="font-medium">
               {item.album.title}
             </Link>
-            <span className="opacity-70">{item.album.primaryArtistName}</span>
+            <ArtistLink
+              id={item.album.primaryArtistId ?? null}
+              name={item.album.primaryArtistName}
+              className="w-fit opacity-70"
+            />
             {item.note ? (
               <span className="text-xs italic opacity-60">{item.note}</span>
             ) : null}

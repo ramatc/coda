@@ -58,10 +58,13 @@ export function SearchResults({
           </h2>
           <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
             {albums.map((album) => (
-              <li key={album.id}>
+              <li
+                key={album.id}
+                className="flex flex-col gap-2 rounded-card border border-border-subtle p-2 hover:border-border-strong"
+              >
                 <Link
                   href={albumHref(album.id)}
-                  className="flex flex-col gap-2 rounded-card border border-border-subtle p-2 hover:border-border-strong"
+                  className="flex flex-col gap-2"
                 >
                   {album.coverUrl ? (
                     // Remote cover art rendered with a plain <img>; next/image
@@ -83,10 +86,12 @@ export function SearchResults({
                   <span className="line-clamp-1 text-sm font-medium">
                     {album.title}
                   </span>
-                  <span className="line-clamp-1 text-xs opacity-70">
-                    {album.primaryArtistName}
-                  </span>
                 </Link>
+                <ArtistLink
+                  id={album.primaryArtistId ?? null}
+                  name={album.primaryArtistName}
+                  className="line-clamp-1 w-fit max-w-full text-xs opacity-70"
+                />
               </li>
             ))}
           </ul>

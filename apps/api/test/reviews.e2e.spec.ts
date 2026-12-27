@@ -70,7 +70,7 @@ const POPULAR_ROWS = [
       id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
       title: "OK Computer",
       coverUrl: null,
-      primaryArtist: { name: "Radiohead" },
+      primaryArtist: { id: "artist-1", name: "Radiohead" },
     },
     user: {
       profile: {
@@ -91,7 +91,7 @@ const POPULAR_ROWS = [
       id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab",
       title: "Pablo Honey",
       coverUrl: null,
-      primaryArtist: { name: "Radiohead" },
+      primaryArtist: { id: "artist-1", name: "Radiohead" },
     },
     user: {
       profile: {
@@ -155,7 +155,7 @@ function stubPrisma() {
             id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
             title: "OK Computer",
             coverUrl: null,
-            primaryArtist: { name: "Radiohead" },
+            primaryArtist: { id: "artist-1", name: "Radiohead" },
           },
           user: {
             profile: {
@@ -310,7 +310,11 @@ describe("Reviews API (e2e)", () => {
     expect(res.body[0]).toMatchObject({
       id: REVIEW_ID,
       score: 9,
-      album: { title: "OK Computer", primaryArtistName: "Radiohead" },
+      album: {
+        title: "OK Computer",
+        primaryArtistId: "artist-1",
+        primaryArtistName: "Radiohead",
+      },
       author: { username: "author" },
       likeCount: 1,
       commentCount: 0,

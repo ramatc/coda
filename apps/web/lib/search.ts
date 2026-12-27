@@ -5,6 +5,8 @@ export interface AlbumSearchResult {
   id: string;
   title: string;
   primaryArtistName: string;
+  /** Missing or `null` renders the name as plain text. */
+  primaryArtistId?: string | null;
   coverUrl: string | null;
   releaseYear: number | null;
 }
@@ -33,6 +35,8 @@ export interface PopularAlbum {
   title: string;
   coverUrl: string | null;
   primaryArtistName: string;
+  /** Missing or `null` renders the name as plain text. */
+  primaryArtistId?: string | null;
 }
 
 /** Route to an album's detail page (`apps/web/app/albums/[id]`, built in PR9). */

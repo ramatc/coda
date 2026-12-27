@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { albumHref } from "../../lib/search";
 import type { PopularAlbum } from "../../lib/search";
+import { ArtistLink } from "../artists/artist-link";
 
 interface PopularRowProps {
   albums: PopularAlbum[];
@@ -27,7 +28,10 @@ export function PopularRow({ albums }: PopularRowProps) {
   return (
     <ul className="scrollbar-hide flex gap-4 overflow-x-auto pb-1 lg:grid lg:grid-cols-6 lg:gap-5 lg:overflow-visible lg:pb-0">
       {albums.map((album) => (
-        <li key={album.id} className="w-36 shrink-0 lg:w-full">
+        <li
+          key={album.id}
+          className="flex w-36 shrink-0 flex-col gap-2 lg:w-full"
+        >
           <Link href={albumHref(album.id)} className="flex flex-col gap-2">
             {album.coverUrl ? (
               // Remote cover art rendered with a plain <img>; next/image
@@ -50,10 +54,12 @@ export function PopularRow({ albums }: PopularRowProps) {
             <span className="line-clamp-1 text-sm font-medium">
               {album.title}
             </span>
-            <span className="line-clamp-1 text-xs opacity-70">
-              {album.primaryArtistName}
-            </span>
           </Link>
+          <ArtistLink
+            id={album.primaryArtistId ?? null}
+            name={album.primaryArtistName}
+            className="line-clamp-1 w-fit max-w-full text-xs opacity-70"
+          />
         </li>
       ))}
     </ul>

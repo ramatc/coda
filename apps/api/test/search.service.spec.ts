@@ -114,6 +114,23 @@ describe("SearchService", () => {
     });
   });
 
+  it("passes an album hit's artist id through and returns null for documents indexed without it", async () => {
+    const meili = fakeMeili({
+      albums: [{ id: "a1", primaryArtistId: "artist-1" }, { id: "a2" }],
+    });
+    const service = new SearchService(
+      fakePrisma(),
+      meili as unknown as MeiliService,
+    );
+
+    const result = await service.search("radiohead");
+
+    expect(result.albums).toEqual([
+      { id: "a1", primaryArtistId: "artist-1" },
+      { id: "a2", primaryArtistId: null },
+    ]);
+  });
+
   it("clamps an oversized limit and a bad page to sane bounds instead of rejecting", async () => {
     const meili = fakeMeili({});
     const service = new SearchService(
@@ -134,7 +151,7 @@ describe("SearchService", () => {
         id: "a1",
         title: "Top Album",
         coverUrl: null,
-        primaryArtist: { name: "Some Artist" },
+        primaryArtist: { id: "artist-9", name: "Some Artist" },
       },
     ];
     const prisma = fakePrisma(rows);
@@ -153,6 +170,7 @@ describe("SearchService", () => {
         id: "a1",
         title: "Top Album",
         coverUrl: null,
+        primaryArtistId: "artist-9",
         primaryArtistName: "Some Artist",
       },
     ]);

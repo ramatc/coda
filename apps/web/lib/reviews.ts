@@ -13,6 +13,8 @@ export interface ReviewAlbum {
   title: string;
   coverUrl: string | null;
   primaryArtistName: string;
+  /** Missing or `null` renders the name as plain text. */
+  primaryArtistId?: string | null;
 }
 
 /** One comment on a review, with the caller's ownership already resolved. */

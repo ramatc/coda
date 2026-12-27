@@ -61,6 +61,7 @@ export interface ListItemView {
     id: string;
     title: string;
     coverUrl: string | null;
+    primaryArtistId: string;
     primaryArtistName: string;
   };
 }
@@ -741,6 +742,7 @@ export class ListsService {
           id: item.album.id,
           title: item.album.title,
           coverUrl: item.album.coverUrl,
+          primaryArtistId: item.album.primaryArtist.id,
           primaryArtistName: item.album.primaryArtist.name,
         },
       })),
@@ -987,7 +989,7 @@ const LIST_DETAIL_SELECT = {
           id: true,
           title: true,
           coverUrl: true,
-          primaryArtist: { select: { name: true } },
+          primaryArtist: { select: { id: true, name: true } },
         },
       },
     },
@@ -1014,7 +1016,7 @@ interface ListRow {
       id: string;
       title: string;
       coverUrl: string | null;
-      primaryArtist: { name: string };
+      primaryArtist: { id: string; name: string };
     };
   }[];
 }

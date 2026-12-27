@@ -58,7 +58,7 @@ const ALBUM = {
   id: ALBUM_ID,
   title: "OK Computer",
   coverUrl: "https://cdn.coda.test/ok.jpg",
-  primaryArtist: { name: "Radiohead" },
+  primaryArtist: { id: "artist-1", name: "Radiohead" },
 };
 
 /**
@@ -570,6 +570,7 @@ describe("ListsService", () => {
             id: ALBUM_ID,
             title: "OK Computer",
             coverUrl: "https://cdn.coda.test/ok.jpg",
+            primaryArtistId: "artist-1",
             primaryArtistName: "Radiohead",
           },
         },

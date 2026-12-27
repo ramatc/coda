@@ -34,6 +34,7 @@ export interface ReviewAlbum {
   id: string;
   title: string;
   coverUrl: string | null;
+  primaryArtistId: string;
   primaryArtistName: string;
 }
 
@@ -181,6 +182,7 @@ export class ReviewsService {
         id: review.album.id,
         title: review.album.title,
         coverUrl: review.album.coverUrl,
+        primaryArtistId: review.album.primaryArtist.id,
         primaryArtistName: review.album.primaryArtist.name,
       },
       author: toAuthor(review.user.profile),
@@ -656,6 +658,7 @@ function toPopularReview(row: PopularReviewRow): PopularReview {
       id: row.album.id,
       title: row.album.title,
       coverUrl: row.album.coverUrl,
+      primaryArtistId: row.album.primaryArtist.id,
       primaryArtistName: row.album.primaryArtist.name,
     },
     author: toAuthor(row.user.profile),
@@ -747,7 +750,7 @@ const REVIEW_DETAIL_SELECT = {
       id: true,
       title: true,
       coverUrl: true,
-      primaryArtist: { select: { name: true } },
+      primaryArtist: { select: { id: true, name: true } },
     },
   },
   user: { select: { profile: { select: PROFILE_SELECT } } },
@@ -775,7 +778,7 @@ const POPULAR_REVIEW_SELECT = {
       id: true,
       title: true,
       coverUrl: true,
-      primaryArtist: { select: { name: true } },
+      primaryArtist: { select: { id: true, name: true } },
     },
   },
   user: { select: { profile: { select: PROFILE_SELECT } } },
@@ -803,7 +806,7 @@ interface PopularReviewRow {
     id: string;
     title: string;
     coverUrl: string | null;
-    primaryArtist: { name: string };
+    primaryArtist: { id: string; name: string };
   };
   user: { profile: ProfileRow | null };
   rating: { score: number };
@@ -828,7 +831,7 @@ interface ReviewRow {
     id: string;
     title: string;
     coverUrl: string | null;
-    primaryArtist: { name: string };
+    primaryArtist: { id: string; name: string };
   };
   user: { profile: ProfileRow | null };
   _count: { likes: number; comments: number };

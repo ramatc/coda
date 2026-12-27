@@ -82,6 +82,7 @@ export const recommendationAlbumSchema = z.object({
   title: z.string(),
   coverUrl: z.string().nullable(),
   releaseYear: z.number().int().nullable(),
+  primaryArtistId: z.string(),
   primaryArtistName: z.string(),
 });
 export type RecommendationAlbum = z.infer<typeof recommendationAlbumSchema>;

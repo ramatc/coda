@@ -62,6 +62,7 @@ const albumDoc: AlbumSearchDocument = {
   spotifyId: "sp-1",
   mbid: null,
   title: "OK Computer",
+  primaryArtistId: "artist-1",
   primaryArtistName: "Radiohead",
   genreNames: ["Alternative Rock"],
   genreSlugs: ["alternative-rock"],

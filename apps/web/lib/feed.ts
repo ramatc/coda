@@ -9,6 +9,8 @@ export interface FeedItemAlbum {
   title: string;
   coverUrl: string | null;
   primaryArtistName: string;
+  /** Missing or `null` renders the name as plain text. */
+  primaryArtistId?: string | null;
 }
 
 /** The followed user who produced a feed event (mirrors the API's `FeedActor`). */

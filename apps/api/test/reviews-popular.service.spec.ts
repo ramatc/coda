@@ -85,7 +85,7 @@ function fakePrisma(rows: SeedReview[]) {
               id: `album-${row.id}`,
               title: row.albumTitle,
               coverUrl: row.coverUrl,
-              primaryArtist: { name: row.artistName },
+              primaryArtist: { id: "artist-1", name: row.artistName },
             },
             user: { profile: row.profile },
             rating: { score: row.score },
@@ -145,6 +145,7 @@ describe("ReviewsService.popularReviews", () => {
           id: "album-11111111-1111-4111-8111-111111111111",
           title: "OK Computer",
           coverUrl: "https://cdn.example/ok-computer.jpg",
+          primaryArtistId: "artist-1",
           primaryArtistName: "Radiohead",
         },
         author: {

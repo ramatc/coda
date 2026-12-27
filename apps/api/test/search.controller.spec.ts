@@ -8,6 +8,7 @@ const popularAlbum = {
   id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   title: "OK Computer",
   coverUrl: null,
+  primaryArtistId: "artist-1",
   primaryArtistName: "Radiohead",
 };
 

@@ -33,7 +33,7 @@ interface RecommendationRow {
     title: string;
     coverUrl: string | null;
     releaseDate: Date | null;
-    primaryArtist: { name: string };
+    primaryArtist: { id: string; name: string };
   };
 }
 
@@ -168,7 +168,7 @@ export class RecommendationsService {
             title: true,
             coverUrl: true,
             releaseDate: true,
-            primaryArtist: { select: { name: true } },
+            primaryArtist: { select: { id: true, name: true } },
           },
         },
       },
@@ -187,6 +187,7 @@ export class RecommendationsService {
         releaseYear: row.album.releaseDate
           ? row.album.releaseDate.getUTCFullYear()
           : null,
+        primaryArtistId: row.album.primaryArtist.id,
         primaryArtistName: row.album.primaryArtist.name,
       },
     };

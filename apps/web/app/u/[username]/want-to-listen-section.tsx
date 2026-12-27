@@ -9,6 +9,7 @@ import {
   unmarkWantToListen,
   type WantToListenEntry,
 } from "../../../lib/want-to-listen";
+import { ArtistLink } from "../../artists/artist-link";
 
 interface WantToListenSectionProps {
   /**
@@ -117,9 +118,11 @@ export function WantToListenSection({
                 <Link href={`/albums/${item.album.id}`} className="font-medium">
                   {item.album.title}
                 </Link>
-                <span className="opacity-70">
-                  {item.album.primaryArtistName}
-                </span>
+                <ArtistLink
+                  id={item.album.primaryArtistId ?? null}
+                  name={item.album.primaryArtistName}
+                  className="w-fit opacity-70"
+                />
               </span>
               {isOwnProfile ? (
                 <button

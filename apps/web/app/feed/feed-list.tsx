@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { RatingScale } from "@coda/ui";
 import type { FeedItem } from "../../lib/feed";
+import { ArtistLink } from "../artists/artist-link";
 import {
   commentCountLabel,
   likeCountLabel,
@@ -152,10 +153,7 @@ export function FeedList({ items }: FeedListProps) {
             {actorName(item)}
           </Link>
           <div className="flex items-center gap-4">
-            <Link
-              href={`/albums/${item.album.id}`}
-              className="flex flex-1 items-center gap-4"
-            >
+            <div className="relative flex flex-1 items-center gap-4">
               {item.album.coverUrl ? (
                 // Remote cover art rendered with a plain <img>; next/image
                 // remote-pattern config is deferred (same as the activity feed).
@@ -190,14 +188,20 @@ export function FeedList({ items }: FeedListProps) {
                     {feedLabel(item)}
                   </span>
                 )}
-                <span className="text-sm font-semibold">
+                {/* Stretched over the row, so the whole body opens the album. */}
+                <Link
+                  href={`/albums/${item.album.id}`}
+                  className="text-sm font-semibold after:absolute after:inset-0"
+                >
                   {item.album.title}
-                </span>
-                <span className="text-xs opacity-70">
-                  {item.album.primaryArtistName}
-                </span>
+                </Link>
+                <ArtistLink
+                  id={item.album.primaryArtistId ?? null}
+                  name={item.album.primaryArtistName}
+                  className="w-fit text-xs opacity-70 [&[href]]:relative [&[href]]:z-10"
+                />
               </div>
-            </Link>
+            </div>
             <time
               dateTime={item.occurredAt}
               className="ml-auto shrink-0 self-start text-xs tabular-nums opacity-50"

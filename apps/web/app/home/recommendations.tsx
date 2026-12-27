@@ -16,6 +16,7 @@ import {
   type RecommendationsStatus,
 } from "../../lib/recommendations";
 import { RateAfterListen } from "./rate-after-listen";
+import { ArtistLink } from "../artists/artist-link";
 
 interface RecommendationsProps {
   /** The server-fetched recommendations (strongest first), or a load error. */
@@ -393,11 +394,7 @@ export function Recommendations({ result }: RecommendationsProps) {
               key={item.id}
               className="flex flex-col gap-3 rounded-panel border border-border-subtle p-3"
             >
-              <Link
-                href={`/albums/${item.album.id}`}
-                onClick={() => track("recommendation_opened", item)}
-                className="flex items-center gap-4"
-              >
+              <div className="relative flex items-center gap-4">
                 {item.album.coverUrl ? (
                   // Remote cover art rendered with a plain <img>; next/image
                   // remote-pattern config is deferred (same as the search grid).
@@ -416,9 +413,20 @@ export function Recommendations({ result }: RecommendationsProps) {
                   </div>
                 )}
                 <div className="flex flex-col gap-0.5">
-                  <span className="text-sm font-semibold">{title}</span>
+                  {/* Stretched over the row, so the whole body opens the album. */}
+                  <Link
+                    href={`/albums/${item.album.id}`}
+                    onClick={() => track("recommendation_opened", item)}
+                    className="text-sm font-semibold after:absolute after:inset-0"
+                  >
+                    {title}
+                  </Link>
                   <span className="text-xs opacity-70">
-                    {item.album.primaryArtistName}
+                    <ArtistLink
+                      id={item.album.primaryArtistId ?? null}
+                      name={item.album.primaryArtistName}
+                      className="[&[href]]:relative [&[href]]:z-10"
+                    />
                     {item.album.releaseYear
                       ? ` · ${item.album.releaseYear}`
                       : ""}
@@ -427,7 +435,7 @@ export function Recommendations({ result }: RecommendationsProps) {
                     {reasonLabel(item)}
                   </span>
                 </div>
-              </Link>
+              </div>
               {prompts.has(item.id) ? (
                 <RateAfterListen
                   pending={pending}

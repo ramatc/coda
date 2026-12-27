@@ -8,6 +8,7 @@ import {
   type ReviewComment,
   type ReviewDetail,
 } from "../../../lib/reviews";
+import { ArtistLink } from "../../artists/artist-link";
 
 interface ReviewDetailViewProps {
   review: ReviewDetail;
@@ -58,7 +59,12 @@ export function ReviewDetailView({
         <h1 className="text-3xl font-semibold">
           <Link href={`/albums/${review.album.id}`}>{review.album.title}</Link>
         </h1>
-        <p className="text-lg opacity-80">{review.album.primaryArtistName}</p>
+        <p className="text-lg opacity-80">
+          <ArtistLink
+            id={review.album.primaryArtistId ?? null}
+            name={review.album.primaryArtistName}
+          />
+        </p>
         <p className="text-sm opacity-70" data-testid="review-byline">
           <span>Review by </span>
           <Link href={`/u/${review.author.username}`} className="font-medium">
