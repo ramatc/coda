@@ -35,6 +35,7 @@ const LIST_ROWS = [
 const prismaStub = {
   client: {
     album: { findMany: async () => ALBUM_ROWS },
+    artist: { findMany: async () => [] },
     list: {
       findMany: async (args: { where?: { isPublic?: boolean } }) =>
         LIST_ROWS.filter(
@@ -72,6 +73,7 @@ describe("GET /sitemap (e2e)", () => {
     expect(response.body).toEqual({
       albums: [{ id: ALBUM_ID, updatedAt: "2026-10-01T08:00:00.000Z" }],
       lists: [{ id: PUBLIC_LIST_ID, updatedAt: "2026-10-03T10:00:00.000Z" }],
+      artists: [],
     });
     expect(sitemapEntriesSchema.safeParse(response.body).success).toBe(true);
   });

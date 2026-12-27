@@ -7,6 +7,7 @@ import {
   type PopularReview,
 } from "../../lib/reviews";
 import { displayNameOrHandle } from "./display-name";
+import { ArtistLink } from "../artists/artist-link";
 
 interface PopularReviewsSectionProps {
   reviews: PopularReview[];
@@ -82,9 +83,11 @@ export function PopularReviewsSection({ reviews }: PopularReviewsSectionProps) {
                         {review.album.title}
                       </Link>
                     </h3>
-                    <span className="line-clamp-1 text-xs text-text-secondary">
-                      {review.album.primaryArtistName}
-                    </span>
+                    <ArtistLink
+                      id={review.album.primaryArtistId ?? null}
+                      name={review.album.primaryArtistName}
+                      className="line-clamp-1 w-fit max-w-full text-xs text-text-secondary"
+                    />
                   </div>
                 </div>
                 <div className="flex items-center justify-between gap-3">

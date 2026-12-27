@@ -6,6 +6,8 @@ export interface ListItemAlbum {
   title: string;
   coverUrl: string | null;
   primaryArtistName: string;
+  /** Missing or `null` renders the name as plain text. */
+  primaryArtistId?: string | null;
 }
 
 /** One item on a list, in its stored `position` order (mirrors `ListItemView`). */

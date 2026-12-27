@@ -38,6 +38,7 @@ export interface WantToListenEntry {
     id: string;
     title: string;
     coverUrl: string | null;
+    primaryArtistId: string;
     primaryArtistName: string;
   };
 }
@@ -173,7 +174,7 @@ export class WantToListenService {
               id: true,
               title: true,
               coverUrl: true,
-              primaryArtist: { select: { name: true } },
+              primaryArtist: { select: { id: true, name: true } },
             },
           },
         },
@@ -203,6 +204,7 @@ export class WantToListenService {
           id: row.album.id,
           title: row.album.title,
           coverUrl: row.album.coverUrl,
+          primaryArtistId: row.album.primaryArtist.id,
           primaryArtistName: row.album.primaryArtist.name,
         },
       }));
@@ -261,6 +263,6 @@ interface WantRow {
     id: string;
     title: string;
     coverUrl: string | null;
-    primaryArtist: { name: string };
+    primaryArtist: { id: string; name: string };
   };
 }

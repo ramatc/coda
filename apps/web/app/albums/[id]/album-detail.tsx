@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { AlbumDetail } from "../../../lib/albums";
+import { ArtistLink } from "../../artists/artist-link";
 
 interface AlbumDetailViewProps {
   album: AlbumDetail;
@@ -58,7 +59,12 @@ export function AlbumDetailView({ album, children }: AlbumDetailViewProps) {
         )}
         <div className="flex flex-col gap-2">
           <h1 className="text-3xl font-semibold">{album.title}</h1>
-          <p className="text-lg opacity-80">{album.primaryArtist.name}</p>
+          <p className="text-lg opacity-80">
+            <ArtistLink
+              id={album.primaryArtist.id}
+              name={album.primaryArtist.name}
+            />
+          </p>
           <p className="text-sm opacity-60">
             {album.releaseYear ? <span>{album.releaseYear}</span> : null}
             {album.releaseYear && album.trackCount ? <span> · </span> : null}

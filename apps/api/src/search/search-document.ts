@@ -15,7 +15,7 @@ export interface AlbumRow {
   releaseDate: Date | null;
   coverUrl: string | null;
   popularityScore: number;
-  primaryArtist: { name: string };
+  primaryArtist: { id: string; name: string };
   genres: { genre: { slug: string; name: string } }[];
 }
 
@@ -34,6 +34,7 @@ export interface AlbumSearchDocument {
   spotifyId: string | null;
   mbid: string | null;
   title: string;
+  primaryArtistId: string;
   primaryArtistName: string;
   genreNames: string[];
   genreSlugs: string[];
@@ -58,6 +59,7 @@ export function toAlbumDocument(album: AlbumRow): AlbumSearchDocument {
     spotifyId: album.spotifyId,
     mbid: album.mbid,
     title: album.title,
+    primaryArtistId: album.primaryArtist.id,
     primaryArtistName: album.primaryArtist.name,
     genreNames: album.genres.map((g) => g.genre.name),
     genreSlugs: album.genres.map((g) => g.genre.slug),

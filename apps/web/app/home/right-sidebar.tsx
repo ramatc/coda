@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { RatingScale } from "@coda/ui";
 import type { ActivityItem } from "../../lib/activity";
+import { ArtistLink } from "../artists/artist-link";
 
 interface RightSidebarProps {
   /** Already sliced to a small preview count by the page. */
@@ -41,10 +42,7 @@ export function RightSidebar({ recentLogs }: RightSidebarProps) {
         <ul className="flex flex-col gap-2.5">
           {recentLogs.map((item) => (
             <li key={item.id}>
-              <Link
-                href={`/albums/${item.album.id}`}
-                className="flex items-center justify-between gap-2.5 rounded border border-border-subtle bg-surface-1/40 p-2.5 hover:bg-surface-1/80"
-              >
+              <div className="relative flex items-center justify-between gap-2.5 rounded border border-border-subtle bg-surface-1/40 p-2.5 hover:bg-surface-1/80">
                 <div className="flex min-w-0 items-center gap-2.5">
                   {item.album.coverUrl ? (
                     <img
@@ -63,12 +61,20 @@ export function RightSidebar({ recentLogs }: RightSidebarProps) {
                     </div>
                   )}
                   <div className="min-w-0">
-                    <p className="truncate text-xs font-bold text-text-primary">
+                    {/* Stretched over the card, so all of it opens the album. */}
+                    <Link
+                      href={`/albums/${item.album.id}`}
+                      className="block truncate text-xs font-bold text-text-primary after:absolute after:inset-0"
+                    >
                       {item.album.title}
-                    </p>
+                    </Link>
                     <p className="truncate text-[10px] text-text-secondary">
-                      {item.album.primaryArtistName} ·{" "}
-                      {item.occurredAt.slice(0, 10)}
+                      <ArtistLink
+                        id={item.album.primaryArtistId ?? null}
+                        name={item.album.primaryArtistName}
+                        className="focus-visible:-outline-offset-2 [&[href]]:relative [&[href]]:z-10"
+                      />{" "}
+                      · {item.occurredAt.slice(0, 10)}
                     </p>
                   </div>
                 </div>
@@ -79,7 +85,7 @@ export function RightSidebar({ recentLogs }: RightSidebarProps) {
                   showValue={false}
                   className="shrink-0"
                 />
-              </Link>
+              </div>
             </li>
           ))}
         </ul>

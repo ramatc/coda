@@ -64,3 +64,19 @@ describe("SearchResults", () => {
     expect(html).toContain("No albums in the catalog yet.");
   });
 });
+
+describe("SearchResults artist navigation", () => {
+  it("links each artist hit to its artist page", () => {
+    const html = renderToStaticMarkup(
+      <SearchResults
+        albums={[]}
+        artists={artists}
+        albumsHeading="Albums"
+        emptyMessage="none"
+      />,
+    );
+    expect(html).toMatch(
+      /<a[^>]*href="\/artists\/artist-1"[^>]*>Radiohead<\/a>/,
+    );
+  });
+});

@@ -45,7 +45,7 @@ interface FeedEventRow {
     id: string;
     title: string;
     coverUrl: string | null;
-    primaryArtist: { name: string };
+    primaryArtist: { id: string; name: string };
   };
   /**
    * The nested `review` select, widened by slice 3 to carry the review's own id
@@ -71,7 +71,7 @@ const ALBUM = {
   id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   title: "OK Computer",
   coverUrl: "https://cdn.coda.test/ok.jpg",
-  primaryArtist: { name: "Radiohead" },
+  primaryArtist: { id: "artist-1", name: "Radiohead" },
 };
 
 /**
@@ -687,6 +687,7 @@ describe("SocialService", () => {
         avatarUrl: null,
       });
       expect(page.items[0].album.primaryArtistName).toBe("Radiohead");
+      expect(page.items[0].album.primaryArtistId).toBe("artist-1");
       expect(page.nextCursor).toBeNull();
     });
 

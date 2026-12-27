@@ -13,6 +13,7 @@ import {
   type WantToListenEntry,
 } from "../../lib/want-to-listen";
 import { RateAfterListen } from "./rate-after-listen";
+import { ArtistLink } from "../artists/artist-link";
 
 /** How many saved albums the Home strip shows; the rest live on the profile. */
 export const LISTENING_QUEUE_COUNT = 6;
@@ -202,10 +203,12 @@ export function ListeningQueue({ entries, seeAllHref }: ListeningQueueProps) {
                 <span className="line-clamp-1 text-sm font-medium">
                   {album.title}
                 </span>
-                <span className="line-clamp-1 text-xs opacity-70">
-                  {album.primaryArtistName}
-                </span>
               </Link>
+              <ArtistLink
+                id={album.primaryArtistId ?? null}
+                name={album.primaryArtistName}
+                className="line-clamp-1 w-fit max-w-full text-xs opacity-70"
+              />
               {prompts.has(entry.id) ? (
                 <RateAfterListen
                   pending={pending}

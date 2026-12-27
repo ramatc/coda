@@ -17,6 +17,7 @@ import { ProductEventsModule } from "./product-events/product-events.module.js";
 import { ReviewsModule } from "./reviews/reviews.module.js";
 import { NotificationsModule } from "./notifications/notifications.module.js";
 import { SitemapModule } from "./sitemap/sitemap.module.js";
+import { ArtistsModule } from "./artists/artists.module.js";
 
 /**
  * Root module for the Coda API. Fase 1 wires the global PrismaModule (first real
@@ -54,6 +55,7 @@ import { SitemapModule } from "./sitemap/sitemap.module.js";
     CatalogImportModule,
     SearchModule,
     TrackingModule,
+    ArtistsModule,
     ActivityModule,
     RecommendationsModule,
     SocialModule,

@@ -14,6 +14,7 @@ const RECOMMENDATION: Recommendation = {
     title: "OK Computer",
     coverUrl: null,
     releaseYear: 1997,
+    primaryArtistId: "artist-1",
     primaryArtistName: "Radiohead",
   },
 };

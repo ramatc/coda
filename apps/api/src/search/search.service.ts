@@ -11,12 +11,20 @@ import type {
   ArtistSearchDocument,
 } from "./search-document.js";
 
+/**
+ * An album hit in `GET /search`. Documents indexed before `primaryArtistId`
+ * existed do not carry it until they are re-synced, so it is nullable here.
+ */
+export type AlbumSearchHit = Omit<AlbumSearchDocument, "primaryArtistId"> & {
+  primaryArtistId: string | null;
+};
+
 /** A ranked search response for `GET /search`. */
 export interface SearchResults {
   query: string;
   page: number;
   limit: number;
-  albums: AlbumSearchDocument[];
+  albums: AlbumSearchHit[];
   artists: ArtistSearchDocument[];
   totalAlbums: number;
   totalArtists: number;
@@ -27,6 +35,7 @@ export interface PopularAlbum {
   id: string;
   title: string;
   coverUrl: string | null;
+  primaryArtistId: string;
   primaryArtistName: string;
 }
 
@@ -80,7 +89,10 @@ export class SearchService {
       query,
       page,
       limit,
-      albums: albums.hits,
+      albums: albums.hits.map((hit) => ({
+        ...hit,
+        primaryArtistId: hit.primaryArtistId ?? null,
+      })),
       artists: artists.hits,
       totalAlbums: albums.estimatedTotalHits,
       totalArtists: artists.estimatedTotalHits,
@@ -102,7 +114,7 @@ export class SearchService {
         id: true,
         title: true,
         coverUrl: true,
-        primaryArtist: { select: { name: true } },
+        primaryArtist: { select: { id: true, name: true } },
       },
       orderBy: { popularityScore: "desc" },
       take: limit,
@@ -111,6 +123,7 @@ export class SearchService {
       id: album.id,
       title: album.title,
       coverUrl: album.coverUrl,
+      primaryArtistId: album.primaryArtist.id,
       primaryArtistName: album.primaryArtist.name,
     }));
   }

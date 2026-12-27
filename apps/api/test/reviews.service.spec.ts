@@ -27,7 +27,7 @@ const ALBUM = {
   id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   title: "OK Computer",
   coverUrl: "https://cdn.coda.test/ok.jpg",
-  primaryArtist: { name: "Radiohead" },
+  primaryArtist: { id: "artist-1", name: "Radiohead" },
 };
 
 const AUTHOR_PROFILE = {
@@ -483,6 +483,7 @@ describe("ReviewsService.getReview", () => {
         id: ALBUM.id,
         title: "OK Computer",
         coverUrl: "https://cdn.coda.test/ok.jpg",
+        primaryArtistId: "artist-1",
         primaryArtistName: "Radiohead",
       },
       author: AUTHOR_PROFILE,

@@ -20,6 +20,7 @@ export interface ActivityItemAlbum {
   id: string;
   title: string;
   coverUrl: string | null;
+  primaryArtistId: string;
   primaryArtistName: string;
 }
 
@@ -76,7 +77,7 @@ interface ActivityEventRow {
     id: string;
     title: string;
     coverUrl: string | null;
-    primaryArtist: { name: string };
+    primaryArtist: { id: string; name: string };
   };
   review: {
     id: string;
@@ -161,7 +162,7 @@ export class ActivityService {
             id: true,
             title: true,
             coverUrl: true,
-            primaryArtist: { select: { name: true } },
+            primaryArtist: { select: { id: true, name: true } },
           },
         },
         // The nested `_count` rides along in this same query, so surfacing
@@ -196,6 +197,7 @@ export class ActivityService {
         id: row.album.id,
         title: row.album.title,
         coverUrl: row.album.coverUrl,
+        primaryArtistId: row.album.primaryArtist.id,
         primaryArtistName: row.album.primaryArtist.name,
       },
       score:

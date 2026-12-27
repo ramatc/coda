@@ -11,12 +11,12 @@ import { getSiteUrl } from "../lib/site-url";
 export const dynamic = "force-dynamic";
 
 /**
- * `sitemap.xml`: the landing page plus every album and every public list page,
+ * `sitemap.xml`: the landing page plus every album, public list and artist page,
  * as absolute URLs on the public site URL. Review pages are not listed yet.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const siteUrl = getSiteUrl();
-  const { albums, lists } = await fetchSitemapEntries();
+  const { albums, lists, artists } = await fetchSitemapEntries();
 
   return [
     { url: `${siteUrl}/` },
@@ -27,6 +27,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...lists.map((list) => ({
       url: `${siteUrl}/lists/${list.id}`,
       lastModified: list.updatedAt,
+    })),
+    ...artists.map((artist) => ({
+      url: `${siteUrl}/artists/${artist.id}`,
+      lastModified: artist.updatedAt,
     })),
   ];
 }

@@ -46,7 +46,7 @@ const SPOTIFY_OFFSET_CAP_STATUS = 400;
  * a single fixed id so every such album resolves to ONE canonical
  * "Unknown Artist" row instead of a distinct phantom row per album.
  */
-const UNKNOWN_ARTIST_SPOTIFY_ID = "unknown";
+export const UNKNOWN_ARTIST_SPOTIFY_ID = "unknown";
 
 interface CachedToken {
   accessToken: string;

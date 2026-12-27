@@ -58,7 +58,19 @@ function uuid(n: number): string {
  * asked for and the number of reads are recorded, and `control.failNext` makes
  * the next read reject.
  */
-function buildService(albums: SeedAlbum[], lists: SeedList[]) {
+interface SeedArtist {
+  id: string;
+  updatedAt: Date;
+  spotifyId: string | null;
+  albumCount: number;
+}
+
+function buildService(
+  albums: SeedAlbum[],
+  lists: SeedList[],
+  artists: SeedArtist[] = [],
+) {
+  const artistQueries: unknown[] = [];
   const takes: { album?: number; list?: number } = {};
   const control = { reads: 0, failNext: false };
 
@@ -99,8 +111,26 @@ function buildService(albums: SeedAlbum[], lists: SeedList[]) {
     },
   };
 
+  Object.assign(client, {
+    artist: {
+      findMany: async (args: {
+        where: { albums: { some: object }; NOT: { spotifyId: string } };
+        select: Record<string, boolean>;
+        take: number;
+      }) => {
+        artistQueries.push(args);
+        return artists
+          .filter(
+            (a) => a.albumCount > 0 && a.spotifyId !== args.where.NOT.spotifyId,
+          )
+          .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+          .slice(0, args.take)
+          .map((row) => project(row, args.select));
+      },
+    },
+  });
   const service = new SitemapService({ client } as unknown as PrismaService);
-  return { service, takes, control };
+  return { service, takes, control, artistQueries };
 }
 
 afterEach(() => {
@@ -108,6 +138,33 @@ afterEach(() => {
 });
 
 describe("SitemapService.getEntries", () => {
+  it("lists artists with albums, newest first, without the Unknown Artist row", async () => {
+    const at = (d: string) => new Date(`2026-10-0${d}T00:00:00.000Z`);
+    const { service, artistQueries } = buildService(
+      [],
+      [],
+      [
+        { id: uuid(1), updatedAt: at("1"), spotifyId: "a", albumCount: 2 },
+        { id: uuid(2), updatedAt: at("3"), spotifyId: "b", albumCount: 1 },
+        { id: uuid(3), updatedAt: at("4"), spotifyId: "c", albumCount: 0 },
+        {
+          id: uuid(4),
+          updatedAt: at("5"),
+          spotifyId: "unknown",
+          albumCount: 9,
+        },
+      ],
+    );
+
+    const { artists } = await service.getEntries();
+
+    expect(artists).toEqual([
+      { id: uuid(2), updatedAt: "2026-10-03T00:00:00.000Z" },
+      { id: uuid(1), updatedAt: "2026-10-01T00:00:00.000Z" },
+    ]);
+    expect(artistQueries[0]).toMatchObject({ take: 1_000 });
+  });
+
   it("returns every album with its id and last-modified time, most popular first", async () => {
     const { service } = buildService(
       [
@@ -255,12 +312,20 @@ describe("SitemapService.getEntries", () => {
     control.failNext = true;
 
     await expect(service.getEntries()).rejects.toThrow("database unavailable");
-    expect(await service.getEntries()).toEqual({ albums: [], lists: [] });
+    expect(await service.getEntries()).toEqual({
+      albums: [],
+      lists: [],
+      artists: [],
+    });
   });
 
   it("returns empty arrays when the catalog and the lists are empty", async () => {
     const { service } = buildService([], []);
 
-    expect(await service.getEntries()).toEqual({ albums: [], lists: [] });
+    expect(await service.getEntries()).toEqual({
+      albums: [],
+      lists: [],
+      artists: [],
+    });
   });
 });

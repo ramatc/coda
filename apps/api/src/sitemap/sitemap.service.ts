@@ -1,9 +1,11 @@
 import { Injectable } from "@nestjs/common";
 import type { SitemapEntries, SitemapEntry } from "@coda/types";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { UNKNOWN_ARTIST_SPOTIFY_ID } from "../catalog-import/spotify.client.js";
 import {
   SITEMAP_CACHE_TTL_MS,
   SITEMAP_MAX_ALBUMS,
+  SITEMAP_MAX_ARTISTS,
   SITEMAP_MAX_LISTS,
 } from "./sitemap.constants.js";
 
@@ -25,7 +27,7 @@ function toEntry(row: SitemapRow): SitemapEntry {
 
 /**
  * Feeds the web app's `sitemap.xml` with the pages anonymous visitors can
- * open: every album and every public list.
+ * open: every album, every public list and every artist page.
  */
 @Injectable()
 export class SitemapService {
@@ -64,7 +66,7 @@ export class SitemapService {
    * deterministic.
    */
   private async loadEntries(): Promise<SitemapEntries> {
-    const [albums, lists] = await Promise.all([
+    const [albums, lists, artists] = await Promise.all([
       this.prisma.client.album.findMany({
         select: SITEMAP_SELECT,
         orderBy: [{ popularityScore: "desc" }, { id: "asc" }],
@@ -76,8 +78,22 @@ export class SitemapService {
         orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
         take: SITEMAP_MAX_LISTS,
       }),
+      // Only artists whose page has a discography; the shared placeholder 404s.
+      this.prisma.client.artist.findMany({
+        where: {
+          albums: { some: {} },
+          NOT: { spotifyId: UNKNOWN_ARTIST_SPOTIFY_ID },
+        },
+        select: SITEMAP_SELECT,
+        orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+        take: SITEMAP_MAX_ARTISTS,
+      }),
     ]);
 
-    return { albums: albums.map(toEntry), lists: lists.map(toEntry) };
+    return {
+      albums: albums.map(toEntry),
+      lists: lists.map(toEntry),
+      artists: artists.map(toEntry),
+    };
   }
 }

@@ -46,6 +46,7 @@ export interface AlbumSearchResult {
   id: string;
   title: string;
   coverUrl: string | null;
+  primaryArtistId: string;
   primaryArtistName: string;
 }
 
@@ -113,7 +114,7 @@ export class OnboardingService {
         id: true,
         title: true,
         coverUrl: true,
-        primaryArtist: { select: { name: true } },
+        primaryArtist: { select: { id: true, name: true } },
       },
       orderBy: { popularityScore: "desc" },
       take: SEARCH_RESULT_LIMIT,
@@ -122,6 +123,7 @@ export class OnboardingService {
       id: album.id,
       title: album.title,
       coverUrl: album.coverUrl,
+      primaryArtistId: album.primaryArtist.id,
       primaryArtistName: album.primaryArtist.name,
     }));
   }
@@ -173,7 +175,7 @@ export class OnboardingService {
         id: true,
         title: true,
         coverUrl: true,
-        primaryArtist: { select: { name: true } },
+        primaryArtist: { select: { id: true, name: true } },
       },
       orderBy: { popularityScore: "desc" },
       take: SEARCH_RESULT_LIMIT,
@@ -182,6 +184,7 @@ export class OnboardingService {
       id: album.id,
       title: album.title,
       coverUrl: album.coverUrl,
+      primaryArtistId: album.primaryArtist.id,
       primaryArtistName: album.primaryArtist.name,
     }));
   }

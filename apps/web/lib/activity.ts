@@ -9,6 +9,8 @@ export interface ActivityItemAlbum {
   title: string;
   coverUrl: string | null;
   primaryArtistName: string;
+  /** Missing or `null` renders the name as plain text. */
+  primaryArtistId?: string | null;
 }
 
 /** One entry in the personal activity stream (mirrors the API's `ActivityItem`). */

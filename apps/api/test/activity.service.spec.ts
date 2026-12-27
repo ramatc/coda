@@ -21,7 +21,7 @@ interface EventRow {
     id: string;
     title: string;
     coverUrl: string | null;
-    primaryArtist: { name: string };
+    primaryArtist: { id: string; name: string };
   };
   /**
    * The nested `review` select, widened by slice 3 to carry the review's own id
@@ -40,7 +40,7 @@ const ALBUM = {
   id: ALBUM_ID,
   title: "OK Computer",
   coverUrl: "https://cdn.coda.test/ok.jpg",
-  primaryArtist: { name: "Radiohead" },
+  primaryArtist: { id: "artist-1", name: "Radiohead" },
 };
 
 /**
@@ -143,6 +143,7 @@ describe("ActivityService", () => {
     expect(page.items[0].score).toBe(9);
     expect(page.items[0].album.id).toBe(ALBUM_ID);
     expect(page.items[0].album.primaryArtistName).toBe("Radiohead");
+    expect(page.items[0].album.primaryArtistId).toBe("artist-1");
     expect(page.items[1].type).toBe(ActivityType.LISTEN);
     expect(page.items[1].score).toBeNull();
     expect(page.nextCursor).toBeNull();
