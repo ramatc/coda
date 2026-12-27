@@ -80,3 +80,12 @@ describe("AlbumDetailView", () => {
     expect(html).toContain("action-island");
   });
 });
+
+describe("AlbumDetailView artist navigation", () => {
+  it("links the primary artist to the artist page", () => {
+    const html = renderToStaticMarkup(<AlbumDetailView album={baseAlbum} />);
+    expect(html).toMatch(
+      /<a[^>]*href="\/artists\/artist-1"[^>]*>Radiohead<\/a>/,
+    );
+  });
+});

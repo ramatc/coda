@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ArtistLink } from "../artists/artist-link";
 import { albumHref } from "../../lib/search";
 import type { AlbumSearchResult, ArtistSearchResult } from "../../lib/search";
 
@@ -39,9 +40,11 @@ export function SearchResults({
           <ul className="flex flex-wrap gap-2">
             {artists.map((artist) => (
               <li key={artist.id}>
-                <span className="rounded-full border border-border-subtle bg-surface-2 px-4 py-2 text-sm text-text-primary">
-                  {artist.name}
-                </span>
+                <ArtistLink
+                  id={artist.id}
+                  name={artist.name}
+                  className="inline-block rounded-full border border-border-subtle bg-surface-2 px-4 py-2 text-sm text-text-primary hover:border-coda-muted"
+                />
               </li>
             ))}
           </ul>
