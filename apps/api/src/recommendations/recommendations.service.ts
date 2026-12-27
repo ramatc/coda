@@ -11,6 +11,7 @@ import type {
   RecommendationsStatus,
 } from "@coda/types";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { arrangeRecommendations } from "./arrange-recommendations.js";
 import {
   RecoGenerationService,
   type RecoGenerationOutcome,
@@ -74,7 +75,8 @@ export class RecommendationsService {
   ) {}
 
   /**
-   * The caller's active recommendations, strongest score first, with a
+   * The caller's active recommendations, strongest score first but varied (see
+   * {@link arrangeRecommendations}), with a
    * `status` explaining an empty list (see `recommendationsStatusSchema`).
    * When empty for a synced user, a synchronous generation is attempted once
    * (cold-read fallback) before returning.
@@ -135,7 +137,7 @@ export class RecommendationsService {
   }
 
   /**
-   * Reads the caller's `ACTIVE` recommendations, strongest score first.
+   * Reads the caller's `ACTIVE` recommendations in display order.
    *
    * Read-time exclusion: an album the caller listened to, rated, saved to
    * want-to-listen or favorited AFTER the last generation run is filtered out
@@ -146,7 +148,7 @@ export class RecommendationsService {
    */
   private async readActive(userId: string): Promise<RecommendationRow[]> {
     const byCaller = { none: { userId } };
-    return this.prisma.client.recommendation.findMany({
+    const rows = (await this.prisma.client.recommendation.findMany({
       where: {
         userId,
         status: RecommendationStatus.ACTIVE,
@@ -172,7 +174,11 @@ export class RecommendationsService {
           },
         },
       },
-    }) as Promise<RecommendationRow[]>;
+    })) as RecommendationRow[];
+    return arrangeRecommendations(rows, (row) => ({
+      artistId: row.album.primaryArtist.id,
+      explore: isExploration(row.reason),
+    }));
   }
 
   private toItem(row: RecommendationRow): RecommendationItem {
@@ -244,6 +250,15 @@ function emptyStatus(outcome: RecoGenerationOutcome): RecommendationsStatus {
     case "generated":
       return "exhausted";
   }
+}
+
+/** Whether a persisted `reason` marks a pick from the exploration sample. */
+function isExploration(reason: unknown): boolean {
+  return (
+    typeof reason === "object" &&
+    reason !== null &&
+    (reason as Record<string, unknown>).explore === true
+  );
 }
 
 /** Coerces a persisted `reason` JSON blob into the typed shape, tolerating null. */

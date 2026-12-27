@@ -174,6 +174,29 @@ describe("RecommendationsService", () => {
     },
   );
 
+  it("shows at most two albums per artist in the top ten when others are available", async () => {
+    const add = (n: number, artistId: string, score: number) =>
+      pushReco(fake, {
+        id: `rec-${n}`,
+        score,
+        album: {
+          id: `album-${n}`,
+          title: `Album ${n}`,
+          coverUrl: null,
+          releaseDate: null,
+          primaryArtist: { id: artistId, name: artistId },
+        },
+      });
+    for (let n = 0; n < 5; n += 1) add(n, "same", 0.9);
+    for (let n = 5; n < 15; n += 1) add(n, `artist-${n}`, 0.5);
+
+    const { items } = await service.getRecommendations(CLERK_ID);
+
+    const topTen = items.slice(0, 10).map((i) => i.album.primaryArtistId);
+    expect(topTen.filter((id) => id === "same")).toHaveLength(2);
+    expect(items).toHaveLength(15);
+  });
+
   it("ignores another user's engagement with the same album", async () => {
     pushReco(fake, { id: REC_1, score: 0.9 });
     fake.engage("listens", "other-user", "album-1");

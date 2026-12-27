@@ -58,8 +58,22 @@ export const TOP_GENRES_FOR_PREFILTER = 5;
  */
 export const CANDIDATE_LIMIT = 300;
 
+/**
+ * How many on-taste albums are sampled from beyond the popular pool, so albums
+ * the popularity order would never reach get scored too. Only queried when the
+ * pool is full: with a smaller catalog every match is already a candidate.
+ */
+export const EXPLORATION_SAMPLE_SIZE = 60;
+
 /** How many `ACTIVE` recommendations a generation run keeps per user (~top 50). */
 export const MAX_ACTIVE_RECOMMENDATIONS = 50;
+
+/** Window over which the artist cap and the exploration share are applied. */
+export const RECO_PAGE_SIZE = 10;
+/** Most albums by one artist in each window, when others are available. */
+export const MAX_PER_ARTIST_PER_PAGE = 2;
+/** Positions of each window reserved for exploration picks (~20%). */
+export const EXPLORATION_SLOTS_PER_PAGE = 2;
 
 /** BullMQ queue holding per-user recommendation-generation jobs (Decision #7). */
 export const RECO_GENERATION_QUEUE = "reco-generation";

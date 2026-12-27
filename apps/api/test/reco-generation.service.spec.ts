@@ -5,6 +5,10 @@ import {
   scoreCandidate,
   type TasteProfile,
 } from "../src/recommendations/reco-generation.service.js";
+import {
+  CANDIDATE_LIMIT,
+  MAX_ACTIVE_RECOMMENDATIONS,
+} from "../src/recommendations/recommendations.constants.js";
 import type { PrismaService } from "../src/prisma/prisma.service.js";
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
@@ -168,10 +172,10 @@ function createFakePrisma() {
       },
       findMany: async (args: {
         where?: {
-          id?: { in?: string[]; notIn?: string[] };
+          id?: { in?: string[]; notIn?: string[]; gte?: string; lt?: string };
           genres?: { some: { genreId: { in: string[] } } };
         };
-        orderBy?: { popularityScore?: "desc" };
+        orderBy?: { popularityScore?: "desc"; id?: "asc" };
         take?: number;
       }) => {
         const where = args.where ?? {};
@@ -187,6 +191,16 @@ function createFakePrisma() {
         }
         if (where.id?.notIn) {
           rows = rows.filter((a) => !where.id?.notIn?.includes(a.id));
+        }
+        const { gte, lt } = where.id ?? {};
+        if (gte !== undefined) {
+          rows = rows.filter((a) => a.id >= gte);
+        }
+        if (lt !== undefined) {
+          rows = rows.filter((a) => a.id < lt);
+        }
+        if (args.orderBy?.id === "asc") {
+          rows.sort((a, b) => (a.id < b.id ? -1 : 1));
         }
         if (args.orderBy?.popularityScore === "desc") {
           rows.sort((a, b) => b.popularityScore - a.popularityScore);
@@ -442,6 +456,73 @@ describe("RecoGenerationService", () => {
 
     expect(result.generated).toBe(0);
     expect(activeAlbumIds(fake)).toHaveLength(0);
+  });
+
+  /** A deterministic UUID-shaped id, unique per (group, n). */
+  function fixtureId(group: string, n: number): string {
+    return `${group.repeat(8)}-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  }
+
+  function seedRockAlbums(
+    group: string,
+    count: number,
+    overrides: (n: number) => Partial<AlbumFixture> = () => ({}),
+  ): string[] {
+    return Array.from({ length: count }, (_, n) => {
+      const id = fixtureId(group, n);
+      fake.albums.push({
+        id,
+        popularityScore: 100,
+        primaryArtistId: `artist-${group}-${n}`,
+        genres: [{ genreId: GENRE_ROCK, weight: 1 }],
+        ...overrides(n),
+      });
+      return id;
+    });
+  }
+
+  it("does not let one artist take every slot", async () => {
+    fake.genrePrefs.push({ genreId: GENRE_ROCK, weight: 1 });
+    fake.artistFavorites.push({ artistId: FAV_ARTIST });
+    seedRockAlbums("d", 60, () => ({ primaryArtistId: FAV_ARTIST }));
+    const others = seedRockAlbums("e", 60);
+
+    await service.generateForUser(USER_ID);
+
+    const ids = activeAlbumIds(fake);
+    expect(ids).toHaveLength(MAX_ACTIVE_RECOMMENDATIONS);
+    expect(ids.filter((id) => others.includes(id))).toHaveLength(40);
+  });
+
+  it("reserves a fifth of the list for albums beyond the popular pool", async () => {
+    fake.genrePrefs.push({ genreId: GENRE_ROCK, weight: 1 });
+    seedRockAlbums("d", CANDIDATE_LIMIT);
+    const obscure = seedRockAlbums("e", 30, () => ({ popularityScore: 0 }));
+
+    await service.generateForUser(USER_ID);
+
+    const active = [...fake.recos.values()];
+    const explored = active.filter((r) => obscure.includes(r.albumId));
+    expect(active).toHaveLength(MAX_ACTIVE_RECOMMENDATIONS);
+    expect(explored).toHaveLength(MAX_ACTIVE_RECOMMENDATIONS / 5);
+    expect(explored[0].reason).toMatchObject({ explore: true });
+  });
+
+  it("never explores an excluded or off-taste album", async () => {
+    fake.genrePrefs.push({ genreId: GENRE_ROCK, weight: 1 });
+    seedRockAlbums("d", CANDIDATE_LIMIT);
+    const [listened] = seedRockAlbums("e", 1, () => ({ popularityScore: 0 }));
+    const [offTaste] = seedRockAlbums("f", 1, () => ({
+      popularityScore: 0,
+      genres: [{ genreId: GENRE_POP, weight: 1 }],
+    }));
+    fake.listens.push({ albumId: listened });
+
+    await service.generateForUser(USER_ID);
+
+    const ids = activeAlbumIds(fake);
+    expect(ids).not.toContain(listened);
+    expect(ids).not.toContain(offTaste);
   });
 });
 
