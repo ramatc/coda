@@ -508,6 +508,113 @@ describe("RecoGenerationService", () => {
     expect(explored[0].reason).toMatchObject({ explore: true });
   });
 
+  describe("negative signals", () => {
+    const ROCK_PICK = fixtureId("1", 1);
+    const JAZZ_PICK = fixtureId("1", 2);
+    const DISLIKED = fixtureId("1", 3);
+
+    function scoreOf(albumId: string): number {
+      const row = [...fake.recos.values()].find((r) => r.albumId === albumId);
+      expect(row).toBeDefined();
+      return (row as RecoRow).score;
+    }
+
+    function dismiss(albumId: string): void {
+      fake.recos.set(`${USER_ID}:${albumId}`, {
+        id: `rec-${albumId}`,
+        userId: USER_ID,
+        albumId,
+        score: 0.9,
+        reason: null,
+        status: RecommendationStatus.DISMISSED,
+        generatedAt: new Date(),
+      });
+    }
+
+    function album(id: string, genreId: string, artistId: string): void {
+      fake.albums.push({
+        id,
+        popularityScore: 0,
+        primaryArtistId: artistId,
+        genres: [{ genreId, weight: 1 }],
+      });
+    }
+
+    beforeEach(() => {
+      fake.genrePrefs.push(
+        { genreId: GENRE_ROCK, weight: 1 },
+        { genreId: GENRE_JAZZ, weight: 1 },
+      );
+      album(ROCK_PICK, GENRE_ROCK, "artist-rock");
+      album(JAZZ_PICK, GENRE_JAZZ, "artist-jazz");
+    });
+
+    it("lowers a genre after a low rating", async () => {
+      album(DISLIKED, GENRE_ROCK, "artist-disliked");
+      fake.ratings.push({ albumId: DISLIKED, score: 2 });
+
+      await service.generateForUser(USER_ID);
+
+      expect(scoreOf(ROCK_PICK)).toBeLessThan(scoreOf(JAZZ_PICK));
+    });
+
+    it("lowers a genre after a dismissal, but less than after a low rating", async () => {
+      album(DISLIKED, GENRE_ROCK, "artist-disliked");
+      dismiss(DISLIKED);
+      await service.generateForUser(USER_ID);
+      const afterDismissal = scoreOf(ROCK_PICK);
+      expect(afterDismissal).toBeLessThan(scoreOf(JAZZ_PICK));
+
+      fake.recos.clear();
+      fake.ratings.push({ albumId: DISLIKED, score: 2 });
+      await service.generateForUser(USER_ID);
+      expect(scoreOf(ROCK_PICK)).toBeLessThan(afterDismissal);
+    });
+
+    it("takes a middling rating as no signal", async () => {
+      album(DISLIKED, GENRE_ROCK, "artist-disliked");
+      fake.ratings.push({ albumId: DISLIKED, score: 5 });
+
+      await service.generateForUser(USER_ID);
+
+      expect(scoreOf(ROCK_PICK)).toBe(scoreOf(JAZZ_PICK));
+    });
+
+    it("never erases a genre the user chose", async () => {
+      for (let n = 10; n < 40; n += 1) {
+        album(fixtureId("1", n), GENRE_ROCK, `artist-${n}`);
+        fake.ratings.push({ albumId: fixtureId("1", n), score: 1 });
+      }
+
+      await service.generateForUser(USER_ID);
+
+      expect(scoreOf(ROCK_PICK)).toBeGreaterThan(0);
+    });
+
+    it("lowers other albums by a disliked artist", async () => {
+      const sameArtist = fixtureId("1", 4);
+      album(DISLIKED, GENRE_ROCK, "artist-disliked");
+      album(sameArtist, GENRE_ROCK, "artist-disliked");
+      fake.ratings.push({ albumId: DISLIKED, score: 2 });
+
+      await service.generateForUser(USER_ID);
+
+      expect(scoreOf(sameArtist)).toBeLessThan(scoreOf(ROCK_PICK));
+    });
+
+    it("does not penalize an artist the user favors", async () => {
+      const sameArtist = fixtureId("1", 4);
+      fake.artistFavorites.push({ artistId: FAV_ARTIST });
+      album(DISLIKED, GENRE_ROCK, FAV_ARTIST);
+      album(sameArtist, GENRE_ROCK, FAV_ARTIST);
+      dismiss(DISLIKED);
+
+      await service.generateForUser(USER_ID);
+
+      expect(scoreOf(sameArtist) - scoreOf(ROCK_PICK)).toBeCloseTo(0.35, 5);
+    });
+  });
+
   it("never explores an excluded or off-taste album", async () => {
     fake.genrePrefs.push({ genreId: GENRE_ROCK, weight: 1 });
     seedRockAlbums("d", CANDIDATE_LIMIT);
@@ -534,6 +641,7 @@ describe("scoreCandidate (pure heuristic)", () => {
     ]),
     totalGenreWeight: 2,
     artistAffinity: new Set([FAV_ARTIST]),
+    artistAversion: new Map(),
     topGenreIds: [GENRE_ROCK, GENRE_JAZZ],
   };
   const genreNames = new Map([[GENRE_ROCK, "Rock"]]);

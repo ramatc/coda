@@ -3,6 +3,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { RecommendationStatus } from "@coda/db";
 import { RecoGenerationService } from "../src/recommendations/reco-generation.service.js";
 import { RecommendationsService } from "../src/recommendations/recommendations.service.js";
+import type { RecoQueue } from "../src/recommendations/reco.queue.js";
+import {
+  CANDIDATE_LIMIT,
+  MAX_ACTIVE_RECOMMENDATIONS,
+} from "../src/recommendations/recommendations.constants.js";
 import { PrismaService } from "../src/prisma/prisma.service.js";
 import { INTEGRATION_ENABLED, isThrowawayDatabase } from "./integration.js";
 
@@ -22,6 +27,7 @@ describe.skipIf(!RUNNABLE)("Recommendations (postgres)", () => {
   const runTag = randomUUID();
   const userIds: string[] = [];
   const albumIds: string[] = [];
+  const genreIds: string[] = [];
   let artistId = "";
 
   async function createUser(label: string) {
@@ -64,6 +70,7 @@ describe.skipIf(!RUNNABLE)("Recommendations (postgres)", () => {
   afterAll(async () => {
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     await prisma.album.deleteMany({ where: { id: { in: albumIds } } });
+    await prisma.genre.deleteMany({ where: { id: { in: genreIds } } });
     await prisma.artist.deleteMany({ where: { id: artistId } });
     await prismaService.onModuleDestroy();
   });
@@ -90,9 +97,11 @@ describe.skipIf(!RUNNABLE)("Recommendations (postgres)", () => {
     await prisma.listen.create({
       data: { userId: other.id, albumId: othersListen },
     });
-    const service = new RecommendationsService(prismaService, {
-      generateForUser: vi.fn(),
-    } as unknown as RecoGenerationService);
+    const service = new RecommendationsService(
+      prismaService,
+      { generateForUser: vi.fn() } as unknown as RecoGenerationService,
+      { enqueueDebouncedGeneration: vi.fn() } as unknown as RecoQueue,
+    );
 
     const { status, items } = await service.getRecommendations(
       caller.clerkUserId,
@@ -100,6 +109,36 @@ describe.skipIf(!RUNNABLE)("Recommendations (postgres)", () => {
 
     expect(status).toBe("ok");
     expect(items.map((item) => item.album.id)).toEqual([othersListen]);
+  });
+
+  it("explores albums beyond a full popular pool", async () => {
+    const user = await createUser("explore");
+    const genre = await prisma.genre.create({
+      data: { slug: `integration-${runTag}`, name: `integration-${runTag}` },
+    });
+    genreIds.push(genre.id);
+    await prisma.userGenrePreference.create({
+      data: { userId: user.id, genreId: genre.id },
+    });
+    const albums = Array.from({ length: CANDIDATE_LIMIT + 30 }, (_, n) => ({
+      id: randomUUID(),
+      title: `${runTag}-explore-${n}`,
+      primaryArtistId: artistId,
+      popularityScore: n < CANDIDATE_LIMIT ? 100 : 0,
+    }));
+    albumIds.push(...albums.map((album) => album.id));
+    await prisma.album.createMany({ data: albums });
+    await prisma.albumGenre.createMany({
+      data: albums.map((album) => ({ albumId: album.id, genreId: genre.id })),
+    });
+
+    const result = await generation.generateForUser(user.id);
+
+    expect(result.generated).toBe(MAX_ACTIVE_RECOMMENDATIONS);
+    const obscure = await prisma.recommendation.count({
+      where: { userId: user.id, album: { popularityScore: 0 } },
+    });
+    expect(obscure).toBeGreaterThan(0);
   });
 
   it("never resurrects a dismissal that lands between exclusion and upsert", async () => {

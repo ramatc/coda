@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from "@nestjs/common";
 import { RecommendationStatus } from "@coda/db";
@@ -16,6 +17,7 @@ import {
   RecoGenerationService,
   type RecoGenerationOutcome,
 } from "./reco-generation.service.js";
+import { RecoQueue } from "./reco.queue.js";
 import { UUID_PATTERN } from "./recommendations.constants.js";
 
 export type {
@@ -69,9 +71,12 @@ interface RecommendationRow {
  */
 @Injectable()
 export class RecommendationsService {
+  private readonly logger = new Logger(RecommendationsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly generation: RecoGenerationService,
+    private readonly recoQueue: RecoQueue,
   ) {}
 
   /**
@@ -112,6 +117,10 @@ export class RecommendationsService {
    * rows — a caller can never dismiss another user's recommendation. A 404 is
    * returned when the id is unknown or not the caller's (indistinguishable on
    * purpose, so it does not leak the existence of another user's row).
+   *
+   * A dismissal is also a taste signal, so it enqueues the debounced
+   * regeneration. That is best-effort and deliberately not awaited: while Redis
+   * is down an enqueue can stall for a long time instead of failing.
    */
   async dismiss(
     clerkUserId: string,
@@ -133,6 +142,14 @@ export class RecommendationsService {
     if (result.count === 0) {
       throw new NotFoundException("Recommendation not found");
     }
+    void this.recoQueue
+      .enqueueDebouncedGeneration(userId)
+      .catch((err: unknown) => {
+        this.logger.warn(
+          `Could not enqueue recommendation regeneration for user ${userId}: ` +
+            `${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
     return { id, status: RecommendationStatus.DISMISSED };
   }
 
