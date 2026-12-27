@@ -129,7 +129,7 @@ export function scoreCandidate(
   let bestGenreId: string | null = null;
   let bestGenreContribution = 0;
 
-  for (const albumGenre of album.genres) {
+  for (const albumGenre of relativeGenres(album.genres)) {
     const tasteWeight = taste.genreWeight.get(albumGenre.genreId);
     if (tasteWeight === undefined) {
       continue;
@@ -343,7 +343,7 @@ export class RecoGenerationService {
         const aversion = aversionByAlbum.get(album.id);
         if (aversion !== undefined) {
           addWeight(artistAversion, album.primaryArtistId, aversion);
-          for (const albumGenre of album.genres) {
+          for (const albumGenre of relativeGenres(album.genres)) {
             addWeight(
               genreAversion,
               albumGenre.genreId,
@@ -353,7 +353,7 @@ export class RecoGenerationService {
           continue;
         }
         artistAffinity.add(album.primaryArtistId);
-        for (const albumGenre of album.genres) {
+        for (const albumGenre of relativeGenres(album.genres)) {
           addWeight(
             genreWeight,
             albumGenre.genreId,
@@ -617,6 +617,21 @@ export class RecoGenerationService {
     });
     return pruned.count;
   }
+}
+
+/**
+ * Rescales an album's genre weights so its strongest genre weighs 1. The stored
+ * weights are MusicBrainz vote counts: taken as they are, a much-voted album
+ * would count many times more than a genre the user chose.
+ */
+function relativeGenres(genres: CandidateGenre[]): CandidateGenre[] {
+  const strongest = Math.max(...genres.map((genre) => genre.weight), 0);
+  return strongest > 0
+    ? genres.map(({ genreId, weight }) => ({
+        genreId,
+        weight: weight / strongest,
+      }))
+    : [];
 }
 
 /** Adds `delta` to the running weight for `key` in `map` (0 when absent). */

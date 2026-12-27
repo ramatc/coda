@@ -571,6 +571,19 @@ describe("RecoGenerationService", () => {
       expect(scoreOf(ROCK_PICK)).toBeLessThan(afterDismissal);
     });
 
+    it("does not let vote counts amplify a low rating", async () => {
+      album(DISLIKED, GENRE_ROCK, "artist-disliked");
+      fake.ratings.push({ albumId: DISLIKED, score: 2 });
+      await service.generateForUser(USER_ID);
+      const withOneVote = scoreOf(ROCK_PICK);
+
+      const disliked = fake.albums.find((a) => a.id === DISLIKED);
+      (disliked as AlbumFixture).genres = [{ genreId: GENRE_ROCK, weight: 12 }];
+      await service.generateForUser(USER_ID);
+
+      expect(scoreOf(ROCK_PICK)).toBe(withOneVote);
+    });
+
     it("takes a middling rating as no signal", async () => {
       album(DISLIKED, GENRE_ROCK, "artist-disliked");
       fake.ratings.push({ albumId: DISLIKED, score: 5 });
@@ -666,6 +679,27 @@ describe("scoreCandidate (pure heuristic)", () => {
       5,
     );
     expect(scored.reason).toEqual({ topGenre: "Rock", matchedArtist: true });
+  });
+
+  it("reads genre weights as relative to the album's strongest genre", () => {
+    // MusicBrainz weights are vote counts, not shares.
+    const scored = scoreCandidate(
+      {
+        id: ALBUM_MATCH,
+        popularityScore: 0,
+        primaryArtistId: OTHER_ARTIST,
+        genres: [
+          { genreId: GENRE_POP, weight: 10 },
+          { genreId: GENRE_ROCK, weight: 5 },
+        ],
+      },
+      taste,
+      0,
+      genreNames,
+    );
+
+    // rock is half as strong as pop here: 0.5 * (1 * 0.5) / 2.
+    expect(scored.score).toBeCloseTo(0.125, 5);
   });
 
   it("scores an off-taste album (no shared genre, no artist) at zero", () => {
