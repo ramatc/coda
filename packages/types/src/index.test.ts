@@ -41,6 +41,7 @@ describe("@coda/types shared schemas", () => {
         },
       ],
       lists: [],
+      artists: [],
     };
 
     expect(sitemapEntriesSchema.parse(payload)).toEqual(payload);
@@ -51,6 +52,7 @@ describe("@coda/types shared schemas", () => {
       sitemapEntriesSchema.parse({
         albums: [{ id: "../admin", updatedAt: "2026-10-01T08:00:00.000Z" }],
         lists: [],
+        artists: [],
       }),
     ).toThrow();
   });

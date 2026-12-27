@@ -5,7 +5,7 @@ import {
 } from "@coda/types";
 import { getApiBaseUrl } from "./api-client";
 
-const NO_ENTRIES: SitemapEntries = { albums: [], lists: [] };
+const NO_ENTRIES: SitemapEntries = { albums: [], lists: [], artists: [] };
 
 /** How long `sitemap.xml` waits for the API before serving the static pages only. */
 const SITEMAP_FETCH_TIMEOUT_MS = 10_000;
@@ -46,13 +46,16 @@ export async function fetchSitemapEntries(): Promise<SitemapEntries> {
     const body = (await response.json()) as {
       albums?: unknown;
       lists?: unknown;
+      artists?: unknown;
     };
     const albums = validEntries(body?.albums);
     const lists = validEntries(body?.lists);
     if (albums === null || lists === null) {
       return degraded("unexpected payload shape");
     }
-    return { albums, lists };
+    // Tolerates an API that predates artist entries.
+    const artists = validEntries(body?.artists ?? []) ?? [];
+    return { albums, lists, artists };
   } catch (error) {
     return degraded(error instanceof Error ? error.message : "request failed");
   }

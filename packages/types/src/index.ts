@@ -64,6 +64,8 @@ export type SitemapEntry = z.infer<typeof sitemapEntrySchema>;
 export const sitemapEntriesSchema = z.object({
   albums: z.array(sitemapEntrySchema),
   lists: z.array(sitemapEntrySchema),
+  /** Artists with at least one album, excluding the "Unknown Artist" row. */
+  artists: z.array(sitemapEntrySchema),
 });
 export type SitemapEntries = z.infer<typeof sitemapEntriesSchema>;
 

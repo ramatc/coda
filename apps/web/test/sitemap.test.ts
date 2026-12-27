@@ -4,10 +4,12 @@ import { fetchSitemapEntries } from "../lib/sitemap";
 
 const ALBUM_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const LIST_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const ARTIST_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 
 const ENTRIES = {
   albums: [{ id: ALBUM_ID, updatedAt: "2026-10-01T08:00:00.000Z" }],
   lists: [{ id: LIST_ID, updatedAt: "2026-10-03T10:00:00.000Z" }],
+  artists: [{ id: ARTIST_ID, updatedAt: "2026-10-04T10:00:00.000Z" }],
 };
 
 function stubFetch(response: Response | Error) {
@@ -58,19 +60,31 @@ describe("fetchSitemapEntries", () => {
   it("degrades to no entries when the API answers with an error", async () => {
     stubFetch(json({ albums: ENTRIES.albums, lists: ENTRIES.lists }, 503));
 
-    expect(await fetchSitemapEntries()).toEqual({ albums: [], lists: [] });
+    expect(await fetchSitemapEntries()).toEqual({
+      albums: [],
+      lists: [],
+      artists: [],
+    });
   });
 
   it("degrades to no entries when the API is unreachable", async () => {
     stubFetch(new Error("connect ECONNREFUSED"));
 
-    expect(await fetchSitemapEntries()).toEqual({ albums: [], lists: [] });
+    expect(await fetchSitemapEntries()).toEqual({
+      albums: [],
+      lists: [],
+      artists: [],
+    });
   });
 
   it("degrades to no entries when the payload is not the expected object", async () => {
     stubFetch(json({ albums: "nope" }));
 
-    expect(await fetchSitemapEntries()).toEqual({ albums: [], lists: [] });
+    expect(await fetchSitemapEntries()).toEqual({
+      albums: [],
+      lists: [],
+      artists: [],
+    });
   });
 
   it("drops a malformed entry and keeps the valid ones", async () => {
@@ -78,6 +92,7 @@ describe("fetchSitemapEntries", () => {
       json({
         albums: [{ id: "../admin", updatedAt: "now" }, ...ENTRIES.albums],
         lists: ENTRIES.lists,
+        artists: ENTRIES.artists,
       }),
     );
 
@@ -124,7 +139,21 @@ describe("sitemap", () => {
         url: `https://coda.example/lists/${LIST_ID}`,
         lastModified: "2026-10-03T10:00:00.000Z",
       },
+      {
+        url: `https://coda.example/artists/${ARTIST_ID}`,
+        lastModified: "2026-10-04T10:00:00.000Z",
+      },
     ]);
+  });
+
+  it("tolerates an API response without artist entries", async () => {
+    stubFetch(json({ albums: ENTRIES.albums, lists: ENTRIES.lists }));
+
+    expect(await fetchSitemapEntries()).toEqual({
+      albums: ENTRIES.albums,
+      lists: ENTRIES.lists,
+      artists: [],
+    });
   });
 
   it("still serves the landing page when the API is down", async () => {
