@@ -1139,6 +1139,7 @@ Cada reto otorga XP visible en el perfil; XP acumulado no es ranking público (e
 - Páginas de artista enriquecidas con biografía vía MusicBrainz.
 - Curaduría editorial: equipo interno publica listas semanales destacadas.
 - Funcionalidades pro / monetización suave (sin paywalls que rompan la experiencia social).
+- Codi, la mascota de Coda: un asistente de IA al que el usuario le hace preguntas sobre álbumes (contexto, artistas, qué escuchar después) y que lo ayuda a descubrir y registrar música.
 
 ### Visión simplificada del calendario
 
