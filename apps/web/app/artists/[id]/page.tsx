@@ -2,7 +2,11 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@clerk/nextjs/server";
 import type { ArtistDetail } from "@coda/types";
-import { ARTIST_NOT_FOUND, fetchArtistDetail } from "../../../lib/artists";
+import {
+  ARTIST_NOT_FOUND,
+  fetchArtistAlbums,
+  fetchArtistDetail,
+} from "../../../lib/artists";
 import {
   fetchOnboardingStatus,
   resolveOnboardingRedirect,
@@ -10,6 +14,9 @@ import {
 import { AppShell } from "../../_shell/app-shell";
 import { SignInPrompt } from "../../_shell/sign-in-prompt";
 import { ArtistView } from "./artist-view";
+import { ArtistDiscography } from "./artist-discography";
+
+const FIRST_PAGE = { sort: "newest", filter: "all" } as const;
 
 interface ArtistPageProps {
   params: Promise<{ id: string }>;
@@ -74,6 +81,7 @@ export default async function ArtistPage({ params }: ArtistPageProps) {
   if (token === null) {
     const artist = await fetchArtistDetail(null, id);
     if (artist === ARTIST_NOT_FOUND) notFound();
+    const albums = await fetchArtistAlbums(null, artist.id, FIRST_PAGE);
     return (
       <ArtistView
         artist={artist}
@@ -83,7 +91,13 @@ export default async function ArtistPage({ params }: ArtistPageProps) {
             label="Sign in to track this artist"
           />
         }
-      />
+      >
+        <ArtistDiscography
+          artistId={artist.id}
+          signedIn={false}
+          initialPage={albums}
+        />
+      </ArtistView>
     );
   }
 
@@ -93,7 +107,14 @@ export default async function ArtistPage({ params }: ArtistPageProps) {
 
   const artist = await fetchArtistDetail(token, id);
   if (artist === ARTIST_NOT_FOUND) notFound();
+  const albums = await fetchArtistAlbums(token, artist.id, FIRST_PAGE);
 
   // Called as a plain async function rather than JSX: see `app/home/page.tsx`.
-  return await AppShell({ children: <ArtistView artist={artist} /> });
+  return await AppShell({
+    children: (
+      <ArtistView artist={artist}>
+        <ArtistDiscography artistId={artist.id} signedIn initialPage={albums} />
+      </ArtistView>
+    ),
+  });
 }

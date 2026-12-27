@@ -41,6 +41,11 @@ vi.mock("../lib/onboarding", () => ({
   resolveOnboardingRedirect: (...args: unknown[]) =>
     resolveOnboardingRedirect(...args),
 }));
+vi.mock("../app/artists/[id]/artist-discography", () => ({
+  ArtistDiscography: ({ signedIn }: { signedIn: boolean }) => (
+    <div data-testid="discography" data-signed-in={String(signedIn)} />
+  ),
+}));
 vi.mock("../app/_shell/app-shell", () => ({
   AppShell: ({ children }: { children: ReactNode }) =>
     Promise.resolve(<div data-testid="app-shell">{children}</div>),
@@ -62,12 +67,38 @@ const ARTIST = {
   viewer: null,
 };
 
+const ALBUMS = {
+  items: [
+    {
+      id: "33333333-3333-4333-8333-333333333333",
+      title: "Rodeo",
+      coverUrl: null,
+      releaseYear: 2015,
+      average: null,
+      ratingCount: 0,
+      viewer: null,
+    },
+  ],
+  total: 1,
+  nextCursor: null,
+  popularityAvailable: false,
+};
+
 function mockFetch(status = 200) {
   return vi
     .spyOn(globalThis, "fetch")
-    .mockImplementation(() =>
+    .mockImplementation((url) =>
       Promise.resolve(
-        new Response(JSON.stringify(status === 200 ? ARTIST : {}), { status }),
+        new Response(
+          JSON.stringify(
+            status !== 200
+              ? {}
+              : String(url).includes("/albums?")
+                ? ALBUMS
+                : ARTIST,
+          ),
+          { status },
+        ),
       ),
     );
 }
@@ -99,6 +130,10 @@ describe("ArtistPage", () => {
     expect(screen.getByTestId("app-shell")).toBeTruthy();
     expect(screen.queryByTestId("clerk-sign-in-button")).toBeNull();
     expect(authOf(fetchMock)).toBe("Bearer test-token");
+    expect(String(fetchMock.mock.calls[1]![0])).toMatch(
+      /\/albums\?sort=newest&filter=all$/,
+    );
+    expect(screen.getByTestId("discography").dataset.signedIn).toBe("true");
   });
 
   it("signed in: bounces a half-onboarded viewer", async () => {
@@ -119,6 +154,7 @@ describe("ArtistPage", () => {
         .getByTestId("clerk-sign-in-button")
         .getAttribute("data-force-redirect-url"),
     ).toBe(`/artists/${ARTIST_ID}`);
+    expect(screen.getByTestId("discography").dataset.signedIn).toBe("false");
   });
 
   it.each([null, "test-token"])(
