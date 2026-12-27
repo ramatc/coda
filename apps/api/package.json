@@ -16,7 +16,8 @@
     "worker:catalog": "pnpm build && node dist/catalog-import/catalog-worker.js",
     "worker:reco": "pnpm build && node dist/recommendations/reco-worker.js",
     "worker:notifications": "pnpm build && node dist/notifications/notification-email.worker.js",
-    "reindex:search": "pnpm build && node dist/search/search-reindex.script.js"
+    "reindex:search": "pnpm build && node dist/search/search-reindex.script.js",
+    "metrics:reco-conversion": "pnpm build && node dist/product-events/reco-conversion.script.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.658.0",

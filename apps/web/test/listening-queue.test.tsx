@@ -13,6 +13,9 @@ import {
   type WantToListenEntry,
 } from "../lib/want-to-listen";
 import { markListened, rateAlbum } from "../lib/albums";
+import { trackEvents } from "../lib/events";
+
+vi.mock("../lib/events", () => ({ trackEvents: vi.fn() }));
 
 vi.mock("@clerk/nextjs", () => ({
   useAuth: () => ({ getToken: vi.fn().mockResolvedValue("test-token") }),
@@ -72,6 +75,7 @@ beforeEach(() => {
   vi.mocked(unmarkWantToListen).mockReset().mockResolvedValue(undefined);
   vi.mocked(markListened).mockReset().mockResolvedValue(undefined);
   vi.mocked(rateAlbum).mockReset().mockResolvedValue(undefined);
+  vi.mocked(trackEvents).mockReset().mockResolvedValue(undefined);
 });
 
 describe("ListeningQueue", () => {
@@ -108,6 +112,18 @@ describe("ListeningQueue", () => {
       expect(unmarkWantToListen).toHaveBeenCalledWith("test-token", "album-1"),
     );
     await waitFor(() => expect(refreshMock).toHaveBeenCalled());
+  });
+
+  it("records a listening_queue_removed event once a removal succeeds", async () => {
+    render(<ListeningQueue entries={[entry(1)]} seeAllHref="/u/a" />);
+
+    fireEvent.click(screen.getByLabelText("Remove Album 1 from your queue"));
+
+    await waitFor(() =>
+      expect(trackEvents).toHaveBeenCalledWith("test-token", [
+        { type: "listening_queue_removed", albumId: "album-1" },
+      ]),
+    );
   });
 
   it("brings the album back and shows the error when removing fails", async () => {
