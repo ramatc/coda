@@ -43,11 +43,16 @@ export function arrangeRecommendations<T>(
     const underCap = (entry: Arrangeable) =>
       (perArtist.get(entry.artistId) ?? 0) < MAX_PER_ARTIST_PER_PAGE;
 
+    const fitsSlot = (entry: Arrangeable) => entry.explore === wantsExplore;
+
     let index = remaining.findIndex(
-      (entry) => entry.explore === wantsExplore && underCap(entry),
+      (entry) => fitsSlot(entry) && underCap(entry),
     );
     if (index === -1) {
       index = remaining.findIndex(underCap);
+    }
+    if (index === -1) {
+      index = remaining.findIndex(fitsSlot);
     }
     const [picked] = remaining.splice(Math.max(index, 0), 1);
     if (!picked) {

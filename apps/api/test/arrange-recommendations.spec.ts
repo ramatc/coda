@@ -49,6 +49,17 @@ describe("arrangeRecommendations", () => {
     expect(arranged[0]).toBe(ranked[0]);
   });
 
+  it("keeps the exploration slots when the artist cap cannot be honoured", () => {
+    const ranked = [
+      ...Array.from({ length: 20 }, () => regular("same")),
+      ...Array.from({ length: 5 }, () => explore("same")),
+    ];
+
+    const arranged = arrangeRecommendations(ranked, identity);
+
+    expect(arranged.slice(0, 10).filter((r) => r.explore)).toHaveLength(2);
+  });
+
   it("keeps rank order when there is nothing to explore or cap", () => {
     const ranked = Array.from({ length: 12 }, (_, i) => regular(`a-${i}`));
 
