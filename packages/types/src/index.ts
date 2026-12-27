@@ -232,3 +232,68 @@ export const artistDetailSchema = z.object({
   viewer: artistViewerSchema.nullable(),
 });
 export type ArtistDetail = z.infer<typeof artistDetailSchema>;
+
+/** Discography query (`GET /artists/:id/albums`). Personal filters need a session. */
+export const artistAlbumSortSchema = z.enum([
+  "newest",
+  "oldest",
+  "top_rated",
+  "popularity",
+]);
+export type ArtistAlbumSort = z.infer<typeof artistAlbumSortSchema>;
+
+export const artistAlbumFilterSchema = z.enum([
+  "all",
+  "listened",
+  "unheard",
+  "saved",
+]);
+export type ArtistAlbumFilter = z.infer<typeof artistAlbumFilterSchema>;
+
+export const ARTIST_ALBUMS_PAGE_SIZE = 24;
+
+export const artistAlbumsQuerySchema = z.object({
+  sort: artistAlbumSortSchema.default("newest"),
+  filter: artistAlbumFilterSchema.default("all"),
+  /** Opaque cursor returned as `nextCursor` by the previous page. */
+  cursor: z
+    .string()
+    .regex(/^\d{1,6}$/)
+    .optional(),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(60)
+    .default(ARTIST_ALBUMS_PAGE_SIZE),
+});
+export type ArtistAlbumsQuery = z.infer<typeof artistAlbumsQuerySchema>;
+
+export const artistAlbumSchema = z.object({
+  id: z.string().uuid(),
+  title: z.string(),
+  coverUrl: z.string().nullable(),
+  releaseYear: z.number().int().nullable(),
+  average: z.number().nullable(),
+  ratingCount: z.number().int(),
+  /** `null` for anonymous callers. */
+  viewer: z
+    .object({
+      /** Listened or rated. */
+      resolved: z.boolean(),
+      score: z.number().int().nullable(),
+      wantToListenId: z.string().uuid().nullable(),
+    })
+    .nullable(),
+});
+export type ArtistAlbum = z.infer<typeof artistAlbumSchema>;
+
+export const artistAlbumsPageSchema = z.object({
+  items: z.array(artistAlbumSchema),
+  /** Albums matching the filter, across all pages. */
+  total: z.number().int(),
+  nextCursor: z.string().nullable(),
+  /** `false` when no album has popularity data: hide the popularity sort. */
+  popularityAvailable: z.boolean(),
+});
+export type ArtistAlbumsPage = z.infer<typeof artistAlbumsPageSchema>;

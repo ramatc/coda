@@ -2,9 +2,14 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from "@nestjs/common";
 import {
   ARTIST_TOP_RATED_MIN_RATINGS,
+  artistAlbumsQuerySchema,
+  type ArtistAlbum,
+  type ArtistAlbumSort,
+  type ArtistAlbumsPage,
   type ArtistDetail,
   type ArtistGenre,
   type ArtistReview,
@@ -52,12 +57,21 @@ interface ReviewRow {
   _count: { likes: number };
 }
 
+/** The viewer's state over a set of albums (see `loadViewerState`). */
+interface ViewerState {
+  /** Listened OR rated: the Sprint 1 "resolved" predicate. */
+  resolved: Set<string>;
+  scores: Map<string, number>;
+  /** Album id → raw `WantToListen` row id. */
+  wants: Map<string, string>;
+}
+
 /**
- * Read side of the artist page (`GET /artists/:id`). The public part is the
- * same for every caller; per-caller data is resolved only into `viewer`, so
- * the response never mixes another user's state in. The query count is
- * constant in the size of the discography: albums are loaded once and every
- * aggregate is batched over their ids.
+ * Read side of the artist page (`GET /artists/:id` and its discography). The
+ * public part is the same for every caller; per-caller data is resolved only
+ * into `viewer` blocks, so a response never mixes another user's state in.
+ * The query count is constant in the size of the discography: albums are
+ * loaded once and every aggregate is batched over their ids.
  *
  * The discography is the artist's `primaryArtist` albums: ingestion never
  * writes `AlbumArtist`, so featured credits are not reliable yet.
@@ -70,20 +84,11 @@ export class ArtistsService {
     clerkUserId: string | undefined,
     rawId: unknown,
   ): Promise<ArtistDetail> {
-    const id = validateId(rawId);
+    const artist = await this.findArtist(rawId);
     const db = this.prisma.client;
 
-    const artist = await db.artist.findUnique({
-      where: { id },
-      select: { id: true, name: true, imageUrl: true, spotifyId: true },
-    });
-    // The shared placeholder that holds artist-less albums is not a real artist.
-    if (!artist || artist.spotifyId === UNKNOWN_ARTIST_SPOTIFY_ID) {
-      throw new NotFoundException(`Unknown artist: ${id}`);
-    }
-
     const albums = await db.album.findMany({
-      where: { primaryArtistId: id },
+      where: { primaryArtistId: artist.id },
       select: {
         id: true,
         title: true,
@@ -154,9 +159,130 @@ export class ArtistsService {
   }
 
   /**
+   * One page of the artist's discography, sorted and filtered. Discographies
+   * are bounded (hundreds of albums at most), so the album keys are loaded
+   * once, aggregates are batched over their ids, and sorting, filtering and
+   * slicing happen in memory: the query count is constant and the cursor is a
+   * stable offset into the sorted list. Personal filters need a session.
+   */
+  async listAlbums(
+    clerkUserId: string | undefined,
+    rawId: unknown,
+    rawQuery: unknown,
+  ): Promise<ArtistAlbumsPage> {
+    const parsed = artistAlbumsQuerySchema.safeParse(rawQuery ?? {});
+    if (!parsed.success) {
+      throw new BadRequestException("Invalid discography query.");
+    }
+    const { sort, filter, cursor, limit } = parsed.data;
+    if (filter !== "all" && !clerkUserId) {
+      throw new UnauthorizedException("Sign in to filter by your activity.");
+    }
+
+    const artist = await this.findArtist(rawId);
+    const db = this.prisma.client;
+    const albums = await db.album.findMany({
+      where: { primaryArtistId: artist.id },
+      select: {
+        id: true,
+        title: true,
+        coverUrl: true,
+        releaseDate: true,
+        popularityScore: true,
+      },
+    });
+    const ids = albums.map((a) => a.id);
+
+    const user =
+      clerkUserId && ids.length
+        ? await db.user.findUnique({
+            where: { clerkUserId },
+            select: { id: true },
+          })
+        : null;
+    const [groups, state] = ids.length
+      ? await Promise.all([
+          db.rating.groupBy({
+            by: ["albumId"],
+            where: { albumId: { in: ids } },
+            _avg: { score: true },
+            _count: { _all: true },
+          }),
+          user ? this.loadViewerState(user.id, ids) : Promise.resolve(null),
+        ])
+      : [[], null];
+
+    const aggregate = new Map(
+      groups.map((g) => [
+        g.albumId,
+        { average: g._avg.score ?? null, count: g._count._all },
+      ]),
+    );
+    const signedIn = clerkUserId !== undefined;
+    const rows: SortRow[] = albums.map((album) => {
+      const agg = aggregate.get(album.id);
+      return {
+        album,
+        item: {
+          id: album.id,
+          title: album.title,
+          coverUrl: album.coverUrl,
+          releaseYear: album.releaseDate?.getUTCFullYear() ?? null,
+          average: agg?.average ?? null,
+          ratingCount: agg?.count ?? 0,
+          viewer: signedIn
+            ? {
+                resolved: state?.resolved.has(album.id) ?? false,
+                score: state?.scores.get(album.id) ?? null,
+                wantToListenId: state?.wants.get(album.id) ?? null,
+              }
+            : null,
+        },
+      };
+    });
+
+    const matching = rows.filter(({ item }) => {
+      const v = item.viewer;
+      switch (filter) {
+        case "listened":
+          return v?.resolved === true;
+        case "unheard":
+          return v !== null && !v.resolved;
+        case "saved":
+          return v !== null && !v.resolved && v.wantToListenId !== null;
+        default:
+          return true;
+      }
+    });
+    matching.sort((a, b) => compareAlbums(sort, a, b));
+
+    const offset = cursor ? Number(cursor) : 0;
+    const next = offset + limit;
+    return {
+      items: matching.slice(offset, next).map(({ item }) => item),
+      total: matching.length,
+      nextCursor: next < matching.length ? String(next) : null,
+      popularityAvailable: albums.some((a) => a.popularityScore > 0),
+    };
+  }
+
+  /** Validates the id and loads the artist; the shared placeholder is a 404. */
+  private async findArtist(rawId: unknown) {
+    const id = validateId(rawId);
+    const artist = await this.prisma.client.artist.findUnique({
+      where: { id },
+      select: { id: true, name: true, imageUrl: true, spotifyId: true },
+    });
+    // The shared placeholder that holds artist-less albums is not a real artist.
+    if (!artist || artist.spotifyId === UNKNOWN_ARTIST_SPOTIFY_ID) {
+      throw new NotFoundException(`Unknown artist: ${id}`);
+    }
+    return artist;
+  }
+
+  /**
    * The caller's relationship with the artist. `null` for anonymous callers
    * and for a Clerk id without a local `User` row yet (eventual webhook sync).
-   * "Listened" is the Sprint 1 resolved predicate: listened OR rated.
    */
   private async resolveViewer(
     clerkUserId: string | undefined,
@@ -170,31 +296,23 @@ export class ArtistsService {
     });
     if (!user) return null;
 
-    const empty: ArtistViewer = {
-      listenedCount: 0,
-      ratedCount: 0,
-      averageScore: null,
-      savedCount: 0,
-      favoriteAlbum: null,
-      followingReviews: [],
-    };
-    if (albums.length === 0) return empty;
+    if (albums.length === 0) {
+      return {
+        listenedCount: 0,
+        ratedCount: 0,
+        averageScore: null,
+        savedCount: 0,
+        favoriteAlbum: null,
+        followingReviews: [],
+      };
+    }
 
-    const scope = { userId: user.id, albumId: { in: albums.map((a) => a.id) } };
-    const [listens, ratings, wants, following] = await Promise.all([
-      db.listen.findMany({
-        where: scope,
-        select: { albumId: true },
-        distinct: ["albumId"],
-      }),
-      db.rating.findMany({
-        where: scope,
-        select: { albumId: true, score: true },
-      }),
-      db.wantToListen.findMany({ where: scope, select: { albumId: true } }),
+    const ids = albums.map((a) => a.id);
+    const [state, following] = await Promise.all([
+      this.loadViewerState(user.id, ids),
       db.review.findMany({
         where: {
-          albumId: scope.albumId,
+          albumId: { in: ids },
           isSpoiler: false,
           user: { followers: { some: { followerId: user.id } } },
         },
@@ -204,23 +322,22 @@ export class ArtistsService {
       }) as Promise<ReviewRow[]>,
     ]);
 
-    const resolved = new Set([
-      ...listens.map((l) => l.albumId),
-      ...ratings.map((r) => r.albumId),
-    ]);
-    const best = ratings.reduce<{ albumId: string; score: number } | null>(
-      (top, r) => (top === null || r.score > top.score ? r : top),
-      null,
-    );
+    const scores = [...state.scores];
+    let best: { albumId: string; score: number } | null = null;
+    for (const [albumId, score] of scores) {
+      if (best === null || score > best.score) best = { albumId, score };
+    }
     const titleById = new Map(albums.map((a) => [a.id, a.title]));
 
     return {
-      listenedCount: resolved.size,
-      ratedCount: ratings.length,
-      averageScore: ratings.length
-        ? ratings.reduce((s, r) => s + r.score, 0) / ratings.length
+      listenedCount: state.resolved.size,
+      ratedCount: scores.length,
+      averageScore: scores.length
+        ? scores.reduce((sum, [, score]) => sum + score, 0) / scores.length
         : null,
-      savedCount: wants.filter((w) => !resolved.has(w.albumId)).length,
+      savedCount: [...state.wants.keys()].filter(
+        (albumId) => !state.resolved.has(albumId),
+      ).length,
       favoriteAlbum: best
         ? {
             id: best.albumId,
@@ -230,6 +347,66 @@ export class ArtistsService {
         : null,
       followingReviews: following.map(toReview),
     };
+  }
+
+  /** The viewer's state over a set of albums, in three batched queries. */
+  private async loadViewerState(
+    userId: string,
+    albumIds: string[],
+  ): Promise<ViewerState> {
+    const where = { userId, albumId: { in: albumIds } };
+    const db = this.prisma.client;
+    const [listens, ratings, wants] = await Promise.all([
+      db.listen.findMany({
+        where,
+        select: { albumId: true },
+        distinct: ["albumId"],
+      }),
+      db.rating.findMany({ where, select: { albumId: true, score: true } }),
+      db.wantToListen.findMany({ where, select: { id: true, albumId: true } }),
+    ]);
+    return {
+      resolved: new Set([
+        ...listens.map((l) => l.albumId),
+        ...ratings.map((r) => r.albumId),
+      ]),
+      scores: new Map(ratings.map((r) => [r.albumId, r.score])),
+      wants: new Map(wants.map((w) => [w.albumId, w.id])),
+    };
+  }
+}
+
+interface SortRow {
+  item: ArtistAlbum;
+  album: { title: string; releaseDate: Date | null; popularityScore: number };
+}
+
+/** Sort order with deterministic tie-breaks; missing values always go last. */
+function compareAlbums(sort: ArtistAlbumSort, a: SortRow, b: SortRow): number {
+  const time = (r: SortRow) => r.album.releaseDate?.getTime() ?? null;
+  const nullsLast = (x: number | null, y: number | null, dir: 1 | -1) =>
+    x === null ? (y === null ? 0 : 1) : y === null ? -1 : (x - y) * dir;
+  const byTitle =
+    a.album.title.localeCompare(b.album.title) ||
+    a.item.id.localeCompare(b.item.id);
+  switch (sort) {
+    case "oldest":
+      return nullsLast(time(a), time(b), 1) || byTitle;
+    case "top_rated":
+      return (
+        nullsLast(a.item.average, b.item.average, -1) ||
+        b.item.ratingCount - a.item.ratingCount ||
+        nullsLast(time(a), time(b), -1) ||
+        byTitle
+      );
+    case "popularity":
+      return (
+        b.album.popularityScore - a.album.popularityScore ||
+        nullsLast(time(a), time(b), -1) ||
+        byTitle
+      );
+    default:
+      return nullsLast(time(a), time(b), -1) || byTitle;
   }
 }
 

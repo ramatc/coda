@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { BadRequestException, NotFoundException } from "@nestjs/common";
-import { artistDetailSchema } from "@coda/types";
+import {
+  BadRequestException,
+  NotFoundException,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { artistAlbumsPageSchema, artistDetailSchema } from "@coda/types";
 import { ArtistsService } from "../src/artists/artists.service.js";
 import type { PrismaService } from "../src/prisma/prisma.service.js";
 
@@ -97,13 +101,23 @@ function createFakePrisma() {
         return albums
           .filter((a) => a.primaryArtistId === args.where.primaryArtistId)
           .sort((a, b) => b.popularityScore - a.popularityScore)
-          .map(({ id, title, coverUrl, releaseDate, genres }) => ({
-            id,
-            title,
-            coverUrl,
-            releaseDate,
-            genres,
-          }));
+          .map(
+            ({
+              id,
+              title,
+              coverUrl,
+              releaseDate,
+              genres,
+              popularityScore,
+            }) => ({
+              id,
+              title,
+              coverUrl,
+              releaseDate,
+              genres,
+              popularityScore,
+            }),
+          );
       },
     },
     rating: {
@@ -162,7 +176,10 @@ function createFakePrisma() {
             (w) =>
               w.userId === args.where.userId && inIds(args.where, w.albumId),
           )
-          .map((w) => ({ albumId: w.albumId }));
+          .map((w) => ({
+            id: `55555555-5555-4555-8555-${w.albumId.slice(-12)}`,
+            albumId: w.albumId,
+          }));
       },
     },
     review: {
@@ -475,5 +492,147 @@ describe("ArtistsService.getArtist", () => {
     expect(fake.calls["album.findMany"]).toBe(1);
     expect(fake.calls["rating.groupBy"]).toBe(1);
     expect(total).toBeLessThanOrEqual(9);
+  });
+});
+
+describe("ArtistsService.listAlbums", () => {
+  let fake: ReturnType<typeof createFakePrisma>;
+  let service: ArtistsService;
+  const ids = (page: { items: { id: string }[] }) =>
+    page.items.map((a) => Number(a.id.slice(-2)));
+
+  beforeEach(() => {
+    fake = createFakePrisma();
+    service = new ArtistsService(fake.prisma);
+    fake.artists.set(ARTIST_ID, {
+      id: ARTIST_ID,
+      name: "Travis Scott",
+      imageUrl: null,
+      spotifyId: "sp1",
+    });
+    fake.users.set(VIEWER_CLERK, VIEWER);
+    // 1: 2001 pop 99, 2: 2002 pop 98, 3: no date pop 97, 4: 2004 pop 96
+    for (const n of [1, 2, 3, 4]) {
+      seedAlbum(fake, n, n === 3 ? { releaseDate: null } : {});
+    }
+  });
+
+  it("returns 404 for an unknown artist", async () => {
+    await expect(
+      service.listAlbums(undefined, UNKNOWN_ID, {}),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("rejects an invalid sort with 400", async () => {
+    await expect(
+      service.listAlbums(undefined, ARTIST_ID, { sort: "loudest" }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it("sorts newest and oldest with undated albums last", async () => {
+    const newest = await service.listAlbums(undefined, ARTIST_ID, {});
+    expect(ids(newest)).toEqual([4, 2, 1, 3]);
+    const oldest = await service.listAlbums(undefined, ARTIST_ID, {
+      sort: "oldest",
+    });
+    expect(ids(oldest)).toEqual([1, 2, 4, 3]);
+    expect(artistAlbumsPageSchema.parse(newest).items[0]).toEqual({
+      id: albumId(4),
+      title: "Album 4",
+      coverUrl: "https://img/4.jpg",
+      releaseYear: 2004,
+      average: null,
+      ratingCount: 0,
+      viewer: null,
+    });
+  });
+
+  it("sorts top rated with unrated albums last", async () => {
+    fake.ratings.push(
+      { userId: STRANGER, albumId: albumId(2), score: 6 },
+      { userId: FRIEND, albumId: albumId(4), score: 9 },
+      { userId: STRANGER, albumId: albumId(4), score: 9 },
+    );
+    const page = await service.listAlbums(undefined, ARTIST_ID, {
+      sort: "top_rated",
+    });
+    expect(ids(page)).toEqual([4, 2, 1, 3]);
+    expect(page.items[0]).toMatchObject({ average: 9, ratingCount: 2 });
+  });
+
+  it("reports whether popularity data exists", async () => {
+    const withData = await service.listAlbums(undefined, ARTIST_ID, {
+      sort: "popularity",
+    });
+    expect(withData.popularityAvailable).toBe(true);
+    expect(ids(withData)).toEqual([1, 2, 3, 4]);
+    for (const a of fake.albums) a.popularityScore = 0;
+    const without = await service.listAlbums(undefined, ARTIST_ID, {});
+    expect(without.popularityAvailable).toBe(false);
+  });
+
+  it("paginates with an opaque cursor", async () => {
+    const first = await service.listAlbums(undefined, ARTIST_ID, {
+      limit: "3",
+    });
+    expect(ids(first)).toEqual([4, 2, 1]);
+    expect(first).toMatchObject({ total: 4, nextCursor: "3" });
+    const second = await service.listAlbums(undefined, ARTIST_ID, {
+      limit: "3",
+      cursor: first.nextCursor!,
+    });
+    expect(ids(second)).toEqual([3]);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it("requires a session for personal filters", async () => {
+    await expect(
+      service.listAlbums(undefined, ARTIST_ID, { filter: "unheard" }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it("filters by the viewer's listened, unheard and saved albums", async () => {
+    fake.listens.push({ userId: VIEWER, albumId: albumId(1) });
+    fake.ratings.push(
+      { userId: VIEWER, albumId: albumId(2), score: 8 },
+      { userId: STRANGER, albumId: albumId(4), score: 3 },
+    );
+    fake.wants.push(
+      { userId: VIEWER, albumId: albumId(4) },
+      { userId: VIEWER, albumId: albumId(1) }, // saved but listened: not "saved"
+      { userId: STRANGER, albumId: albumId(3) },
+    );
+    const run = (filter: string) =>
+      service.listAlbums(VIEWER_CLERK, ARTIST_ID, { filter });
+    expect(ids(await run("listened"))).toEqual([2, 1]);
+    expect(ids(await run("unheard"))).toEqual([4, 3]);
+    const saved = await run("saved");
+    expect(ids(saved)).toEqual([4]);
+    expect(saved.total).toBe(1);
+    expect(saved.items[0]!.viewer).toEqual({
+      resolved: false,
+      score: null,
+      wantToListenId: `55555555-5555-4555-8555-${albumId(4).slice(-12)}`,
+    });
+    const all = await run("all");
+    expect(all.items.find((a) => a.id === albumId(2))!.viewer).toEqual({
+      resolved: true,
+      score: 8,
+      wantToListenId: null,
+    });
+  });
+
+  it("issues a constant number of queries for a large discography", async () => {
+    for (let n = 5; n <= 300; n++) seedAlbum(fake, n);
+    const before = { ...fake.calls };
+    const page = await service.listAlbums(VIEWER_CLERK, ARTIST_ID, {
+      filter: "unheard",
+    });
+    expect(page.total).toBe(300);
+    const delta = Object.entries(fake.calls).reduce(
+      (s, [k, v]) => s + v - (before[k] ?? 0),
+      0,
+    );
+    expect(delta).toBeLessThanOrEqual(7);
   });
 });

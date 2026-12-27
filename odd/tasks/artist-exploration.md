@@ -17,7 +17,7 @@ Approved decisions (L2): popularity sort hidden if `popularityScore` is mostly 0
 ## Tasks
 
 - T1 S1,S4,S6 — `@coda/types` contract + `GET /artists/:id` — inline — done (see L3)
-- T2 S2 — `GET /artists/:id/albums` sort/filter/cursor — inline — pending
+- T2 S2 — `GET /artists/:id/albums` sort/filter/cursor — inline — done (see L4)
 - T3 S1,S4,S5,S6 — web page `/artists/[id]` — inline — pending
 - T4 S2 — interactive discography + reused actions — inline — pending
 - T5 S3 — `ArtistLink`, search + album detail — inline — pending
@@ -30,3 +30,4 @@ Approved decisions (L2): popularity sort hidden if `popularityScore` is mostly 0
 - L1 (2026-12-26) User request: Sprint 2 brief "CODA — PRODUCT EVOLUTION & MUSIC DISCOVERY" (Phase 0+1 only, wait for approval). Proposal delivered; see `docs/product-evolution-roadmap.md`.
 - L2 (2026-12-26) User: "Sigamos" — accepted the proposal and its five recommended decisions; start T1.
 - L3 (2026-12-26) T1: `artistDetailSchema` in `@coda/types`; `ArtistsModule` with `GET /artists/:id` (`@Public` + `OptionalClerkGuard`, `Cache-Control: private, no-store`, `Vary: Authorization`). The public part is the same for every caller: genres (album weight sum, top 3), cover mosaic (4), top rated (>= 3 ratings, top 5), featured non-spoiler reviews (by likes). `viewer` is null when anonymous or unsynced: listened = listened OR rated, rated, average, pending saved, favorite, and reviews by followed users. Unknown Artist placeholder → 404. 9 queries, constant in discography size. RED observed (module missing); 13 unit + 4 e2e GREEN; `artists.postgres.spec.ts` 1/1 on coda_scratch; api 772 pass, types 7; lint/typecheck green. Risk: none (additive public route; exported a constant).
+- L4 (2026-12-27) DB check (backup `../coda-backups`, SELECT only): local `coda` has 10 albums, all `popularity_score = 0`; 8 artists, none with `image_url`. T2: `GET /artists/:id/albums?sort=newest|oldest|top_rated|popularity&filter=all|listened|unheard|saved&cursor&limit` (contract `artistAlbumsQuerySchema` / `artistAlbumsPageSchema`). Album keys are loaded once, then sorted, filtered and sliced in memory, with an offset cursor and missing values last. Personal filters without a session → 401; bad query → 400. `popularityAvailable` tells the web to hide the popularity sort. `saved` = saved and not resolved. Item viewer: resolved, score, wantToListenId. 7 queries at most. RED 9, GREEN; e2e 6/6; postgres 1/1 on coda_scratch; api/types lint, typecheck and test green. Risk: none.

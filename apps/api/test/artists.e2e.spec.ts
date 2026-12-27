@@ -150,4 +150,35 @@ describe("Artists API (e2e)", () => {
     expect((await server.get(`/artists/${UNKNOWN_ID}`)).status).toBe(404);
     expect((await server.get(`/artists/not-a-uuid`)).status).toBe(400);
   });
+
+  it("serves the discography publicly and keeps personal filters behind a session", async () => {
+    const server = request(app.getHttpServer());
+    const res = await server.get(`/artists/${ARTIST_ID}/albums?sort=oldest`);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ total: 1, nextCursor: null });
+    expect(res.body.items[0]).toMatchObject({ id: ALBUM_ID, viewer: null });
+    expect(res.headers["cache-control"]).toBe("private, no-store");
+    expect(
+      (await server.get(`/artists/${ARTIST_ID}/albums?filter=unheard`)).status,
+    ).toBe(401);
+    expect(
+      (await server.get(`/artists/${ARTIST_ID}/albums?sort=loudest`)).status,
+    ).toBe(400);
+  });
+
+  it("filters the discography for a signed-in caller", async () => {
+    mockedVerifyToken.mockResolvedValue({
+      sub: VIEWER_CLERK,
+      sid: "sess_1",
+    } as Awaited<ReturnType<typeof verifyToken>>);
+    const res = await request(app.getHttpServer())
+      .get(`/artists/${ARTIST_ID}/albums?filter=listened`)
+      .set("Authorization", "Bearer valid.jwt.token");
+    expect(res.status).toBe(200);
+    expect(res.body.items[0].viewer).toEqual({
+      resolved: true,
+      score: 9,
+      wantToListenId: null,
+    });
+  });
 });

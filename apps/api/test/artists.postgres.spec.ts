@@ -129,5 +129,14 @@ describe.skipIf(!RUNNABLE)("ArtistsService (postgres)", () => {
     expect(detail.viewer?.followingReviews.map((r) => r.id)).toEqual([
       friendReview.id,
     ]);
+
+    const page = await service.listAlbums(clerk, artistId, {
+      sort: "top_rated",
+    });
+    expect(page.items.map((x) => [x.id, x.viewer?.resolved])).toEqual([
+      [a, true],
+      [b, true],
+    ]);
+    expect(page.popularityAvailable).toBe(false);
   });
 });
