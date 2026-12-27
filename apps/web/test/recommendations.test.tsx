@@ -10,6 +10,8 @@ import {
 import { Recommendations } from "../app/home/recommendations";
 import type { Recommendation } from "../lib/recommendations";
 import { dismissRecommendation } from "../lib/recommendations";
+import { markWantToListen, unmarkWantToListen } from "../lib/want-to-listen";
+import { markListened, rateAlbum } from "../lib/albums";
 
 vi.mock("@clerk/nextjs", () => ({
   useAuth: () => ({ getToken: vi.fn().mockResolvedValue("test-token") }),
@@ -43,6 +45,20 @@ vi.mock("../lib/recommendations", async (importOriginal) => {
   return { ...actual, dismissRecommendation: vi.fn() };
 });
 
+vi.mock("../lib/want-to-listen", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/want-to-listen")>();
+  return {
+    ...actual,
+    markWantToListen: vi.fn(),
+    unmarkWantToListen: vi.fn(),
+  };
+});
+
+vi.mock("../lib/albums", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/albums")>();
+  return { ...actual, markListened: vi.fn(), rateAlbum: vi.fn() };
+});
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -51,6 +67,125 @@ afterEach(() => {
 beforeEach(() => {
   refreshMock.mockClear();
   vi.mocked(dismissRecommendation).mockReset().mockResolvedValue(undefined);
+  vi.mocked(markWantToListen)
+    .mockReset()
+    .mockResolvedValue({ id: "w1", albumId: "album-1", createdAt: "" });
+  vi.mocked(unmarkWantToListen).mockReset().mockResolvedValue(undefined);
+  vi.mocked(markListened).mockReset().mockResolvedValue(undefined);
+  vi.mocked(rateAlbum).mockReset().mockResolvedValue(undefined);
+});
+
+const OK = (items: Recommendation[]) =>
+  ({ kind: "loaded", status: "ok", items }) as const;
+
+describe("Recommendation card actions", () => {
+  it("orders the actions Save, Listened, Not for me, with Save first", () => {
+    render(<Recommendations result={OK(ITEMS)} />);
+
+    const card = screen.getByLabelText("Save OK Computer").closest("li")!;
+    const labels = [...card.querySelectorAll("button")].map((b) =>
+      b.getAttribute("aria-label"),
+    );
+    expect(labels).toEqual([
+      "Save OK Computer",
+      "Mark OK Computer as listened",
+      "Not for me: OK Computer",
+    ]);
+  });
+
+  it("saves with one click: hides the card at once and offers Undo", async () => {
+    render(<Recommendations result={OK(ITEMS)} />);
+
+    fireEvent.click(screen.getByLabelText("Save OK Computer"));
+
+    expect(screen.queryByText("OK Computer")).toBeNull();
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toMatch(/saved to your queue/i);
+    expect(markWantToListen).toHaveBeenCalledWith("test-token", "album-1");
+  });
+
+  it("undo removes the album from the queue and brings the card back", async () => {
+    render(<Recommendations result={OK(ITEMS)} />);
+    fireEvent.click(screen.getByLabelText("Save OK Computer"));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+
+    await waitFor(() =>
+      expect(unmarkWantToListen).toHaveBeenCalledWith("test-token", "album-1"),
+    );
+    await waitFor(() => expect(screen.getByText("OK Computer")).toBeDefined());
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("rolls the card back and shows the error when saving fails", async () => {
+    vi.mocked(markWantToListen).mockRejectedValueOnce(
+      new Error("Could not add this album to your want-to-listen list."),
+    );
+    render(<Recommendations result={OK(ITEMS)} />);
+
+    fireEvent.click(screen.getByLabelText("Save OK Computer"));
+
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /could not add/i,
+    );
+    expect(screen.getByText("OK Computer")).toBeDefined();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("treats an already-saved album as saved, not as an error", async () => {
+    vi.mocked(markWantToListen).mockRejectedValueOnce(
+      new Error("This album is already on your want-to-listen list."),
+    );
+    render(<Recommendations result={OK(ITEMS)} />);
+
+    fireEvent.click(screen.getByLabelText("Save OK Computer"));
+
+    expect((await screen.findByRole("status")).textContent).toMatch(
+      /saved to your queue/i,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("OK Computer")).toBeNull();
+  });
+
+  it("logs a listen without leaving home, then offers an optional rating", async () => {
+    render(<Recommendations result={OK(ITEMS)} />);
+
+    fireEvent.click(screen.getByLabelText("Mark OK Computer as listened"));
+
+    await waitFor(() =>
+      expect(markListened).toHaveBeenCalledWith("test-token", "album-1"),
+    );
+    fireEvent.click(await screen.findByLabelText("Rate 8 out of 10"));
+    await waitFor(() =>
+      expect(rateAlbum).toHaveBeenCalledWith("test-token", "album-1", 8),
+    );
+    await waitFor(() => expect(screen.queryByText("OK Computer")).toBeNull());
+  });
+
+  it("lets the user skip the rating after logging a listen", async () => {
+    render(<Recommendations result={OK(ITEMS)} />);
+
+    fireEvent.click(screen.getByLabelText("Mark OK Computer as listened"));
+    fireEvent.click(await screen.findByRole("button", { name: "Skip" }));
+
+    expect(screen.queryByText("OK Computer")).toBeNull();
+    expect(rateAlbum).not.toHaveBeenCalled();
+  });
+
+  it("keeps the card and shows the error when logging the listen fails", async () => {
+    vi.mocked(markListened).mockRejectedValueOnce(
+      new Error("Could not mark this album as listened."),
+    );
+    render(<Recommendations result={OK(ITEMS)} />);
+
+    fireEvent.click(screen.getByLabelText("Mark OK Computer as listened"));
+
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /could not mark/i,
+    );
+    expect(screen.getByText("OK Computer")).toBeDefined();
+    expect(screen.queryByLabelText("Rate 8 out of 10")).toBeNull();
+  });
 });
 
 const ITEMS: Recommendation[] = [
@@ -107,7 +242,7 @@ describe("Recommendations island", () => {
       />,
     );
 
-    fireEvent.click(screen.getByLabelText("Dismiss OK Computer"));
+    fireEvent.click(screen.getByLabelText("Not for me: OK Computer"));
 
     await waitFor(() => {
       expect(dismissRecommendation).toHaveBeenCalledWith("test-token", "rec-1");
@@ -130,7 +265,7 @@ describe("Recommendations island", () => {
         result={{ kind: "loaded", status: "ok", items: ITEMS }}
       />,
     );
-    fireEvent.click(screen.getByLabelText("Dismiss OK Computer"));
+    fireEvent.click(screen.getByLabelText("Not for me: OK Computer"));
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toBeDefined();
@@ -154,7 +289,7 @@ describe("Recommendations island", () => {
         result={{ kind: "loaded", status: "ok", items: ITEMS }}
       />,
     );
-    fireEvent.click(screen.getByLabelText("Dismiss OK Computer"));
+    fireEvent.click(screen.getByLabelText("Not for me: OK Computer"));
 
     await waitFor(() => {
       expect(dismissRecommendation).toHaveBeenCalledWith("test-token", "rec-1");
@@ -169,7 +304,7 @@ describe("Recommendations island", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     // The control is released either way, so a retry stays possible.
     expect(
-      (screen.getByLabelText("Dismiss Blue Train") as HTMLButtonElement)
+      (screen.getByLabelText("Not for me: Blue Train") as HTMLButtonElement)
         .disabled,
     ).toBe(false);
 
@@ -197,10 +332,10 @@ describe("Recommendations island", () => {
     );
 
     const first = screen.getByLabelText(
-      "Dismiss OK Computer",
+      "Not for me: OK Computer",
     ) as HTMLButtonElement;
     const second = screen.getByLabelText(
-      "Dismiss Blue Train",
+      "Not for me: Blue Train",
     ) as HTMLButtonElement;
 
     fireEvent.click(first);
@@ -274,7 +409,7 @@ describe("Recommendations island", () => {
     );
 
     fireEvent.click(
-      screen.getByRole("button", { name: `Dismiss ${only.album.title}` }),
+      screen.getByRole("button", { name: `Not for me: ${only.album.title}` }),
     );
 
     await waitFor(() =>

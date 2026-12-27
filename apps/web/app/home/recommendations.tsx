@@ -1,9 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
+import { Bookmark, Check, X } from "lucide-react";
+import { buttonVariants, cn, RatingScale } from "@coda/ui";
+import { markListened, rateAlbum } from "../../lib/albums";
+import { markWantToListen, unmarkWantToListen } from "../../lib/want-to-listen";
 import {
   dismissRecommendation,
   type Recommendation,
@@ -17,6 +21,36 @@ interface RecommendationsProps {
 }
 
 type EmptyStatus = Exclude<RecommendationsStatus, "ok">;
+
+/** How long the "Saved to your queue · Undo" notice stays up. */
+const UNDO_WINDOW_MS = 5000;
+
+/**
+ * The API's 409 wording when the album is already on the list (a second tab, a
+ * stale render). The user's intent — "keep this for later" — is already true,
+ * so it is treated as a successful save rather than an error.
+ */
+const ALREADY_SAVED = /already on your want-to-listen list/i;
+
+/** The album just saved, kept so the notice can offer Undo. */
+interface SavedNotice {
+  id: string;
+  albumId: string;
+  title: string;
+}
+
+function addTo(set: Set<string>, id: string): Set<string> {
+  return new Set(set).add(id);
+}
+
+function removeFrom(set: Set<string>, id: string): Set<string> {
+  const next = new Set(set);
+  next.delete(id);
+  return next;
+}
+
+/** The card's quieter actions; "Save" alone carries the primary fill. */
+const SECONDARY_ACTION = buttonVariants({ variant: "tertiary", size: "sm" });
 
 /**
  * Copy + next step for each reason the list can be empty. Each one names the
@@ -59,13 +93,17 @@ function reasonLabel(recommendation: Recommendation): string {
 
 /**
  * Home recommendations island (client): renders the viewer's recommendation
- * cards — each linking to the album detail page (`/albums/[id]`) — with a Dismiss
- * control. Dismissing calls the API, optimistically hides the card, then
- * `router.refresh()`es so the server page refetches the (now shorter) list —
- * the same server-authoritative pattern as the album-actions island. A failed
- * dismiss surfaces an inline error and keeps the card (no optimistic removal on
- * failure). An empty list renders the empty state matching the API's `status`
- * (never a generic one), and a failed load renders a retryable error.
+ * cards — each linking to the album detail page (`/albums/[id]`) — with three
+ * actions, without leaving `/home`:
+ * - Save (primary): adds the album to want-to-listen. Optimistic — the card
+ *   leaves at once, a "Saved to your queue · Undo" notice stays for 5 s, and a
+ *   failed save brings the card back with the error.
+ * - Listened: logs a listen, then offers an optional 1-10 rating (Skip closes
+ *   it; the listen is recorded either way), like a diary entry.
+ * - Not for me: dismisses the recommendation (only after the API confirms).
+ * Every successful write `router.refresh()`es so the server page agrees. An
+ * empty list renders the empty state matching the API's `status` (never a
+ * generic one), and a failed load renders a retryable error.
  *
  * Only recommendations are surfaced here — NOT the user's own activity (that
  * lives at `/activity`), per the spec's `/home` scope ("surfaces
@@ -74,53 +112,163 @@ function reasonLabel(recommendation: Recommendation): string {
 export function Recommendations({ result }: RecommendationsProps) {
   const { getToken } = useAuth();
   const router = useRouter();
-  const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
-  // A SET, not a single "current pending id": dismisses are per-card and can
-  // overlap, so one scalar would hand the pending flag over to whichever card
-  // was clicked last and re-enable the first card's button while its own
-  // request is still in flight — letting the user fire a second concurrent
-  // dismiss for the same recommendation.
+  // Cards removed from view: dismissed, saved or listened. The server excludes
+  // them too (read-time exclusion), so a refresh agrees with this set.
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+  // A SET, not a single "current pending id": actions are per-card and can
+  // overlap, so one scalar would re-enable a card whose request is still in
+  // flight and let the user fire a second concurrent action on it.
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
+  // Cards that just logged a listen and now offer an optional rating.
+  const [ratingIds, setRatingIds] = useState<Set<string>>(new Set());
+  const [saved, setSaved] = useState<SavedNotice | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const items = result.kind === "loaded" ? result.items : [];
-  const visible = items.filter((item) => !dismissedIds.has(item.id));
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(null), UNDO_WINDOW_MS);
+    return () => clearTimeout(timer);
+  }, [saved]);
 
-  async function handleDismiss(id: string): Promise<void> {
-    setPendingIds((prev) => new Set(prev).add(id));
-    setError(null);
+  const items = result.kind === "loaded" ? result.items : [];
+  const visible = items.filter((item) => !hiddenIds.has(item.id));
+
+  /**
+   * Re-syncs the server page after a successful write. A throwing refresh must
+   * not surface as a failure of the write that already succeeded.
+   */
+  function refresh(): void {
     try {
-      const token = await getToken();
-      await dismissRecommendation(token, id);
-      setDismissedIds((prev) => new Set(prev).add(id));
-      // The dismiss already succeeded and the card was already hidden above, so
-      // a throwing `router.refresh()` here must not escape into the catch
-      // below: that would leave an error banner claiming the dismiss failed
-      // sitting next to a card that is correctly gone.
-      try {
-        router.refresh();
-      } catch (refreshFailure) {
-        console.error(
-          "Recommendations: router.refresh() threw after a successful dismiss",
-          refreshFailure,
-        );
-      }
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Could not dismiss this recommendation.",
+      router.refresh();
+    } catch (refreshFailure) {
+      console.error(
+        "Recommendations: router.refresh() threw after a successful action",
+        refreshFailure,
       );
-    } finally {
-      // Clears only THIS card's entry, leaving any other card's still in-flight
-      // dismiss blocked.
-      setPendingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
     }
   }
+
+  /** Runs one card's request with its pending flag, surfacing a failure. */
+  async function withPending(
+    id: string,
+    action: (token: string | null) => Promise<void>,
+    fallbackError: string,
+  ): Promise<boolean> {
+    setPendingIds((prev) => addTo(prev, id));
+    setError(null);
+    try {
+      await action(await getToken());
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : fallbackError);
+      return false;
+    } finally {
+      setPendingIds((prev) => removeFrom(prev, id));
+    }
+  }
+
+  async function handleDismiss(id: string): Promise<void> {
+    const ok = await withPending(
+      id,
+      (token) => dismissRecommendation(token, id),
+      "Could not dismiss this recommendation.",
+    );
+    if (ok) {
+      setHiddenIds((prev) => addTo(prev, id));
+      refresh();
+    }
+  }
+
+  /** Optimistic: the card leaves at once and comes back if the save fails. */
+  async function handleSave(item: Recommendation): Promise<void> {
+    setHiddenIds((prev) => addTo(prev, item.id));
+    const ok = await withPending(
+      item.id,
+      async (token) => {
+        try {
+          await markWantToListen(token, item.album.id);
+        } catch (err) {
+          if (!(err instanceof Error && ALREADY_SAVED.test(err.message))) {
+            throw err;
+          }
+        }
+      },
+      "Could not add this album to your want-to-listen list.",
+    );
+    if (ok) {
+      setSaved({
+        id: item.id,
+        albumId: item.album.id,
+        title: item.album.title,
+      });
+      refresh();
+    } else {
+      setHiddenIds((prev) => removeFrom(prev, item.id));
+    }
+  }
+
+  async function handleUndo(notice: SavedNotice): Promise<void> {
+    setSaved(null);
+    const ok = await withPending(
+      notice.id,
+      (token) => unmarkWantToListen(token, notice.albumId),
+      "Could not remove this album from your want-to-listen list.",
+    );
+    if (ok) {
+      setHiddenIds((prev) => removeFrom(prev, notice.id));
+      refresh();
+    }
+  }
+
+  /** Logs the listen, then keeps the card open for an optional rating. */
+  async function handleListened(item: Recommendation): Promise<void> {
+    const ok = await withPending(
+      item.id,
+      (token) => markListened(token, item.album.id),
+      "Could not mark this album as listened.",
+    );
+    if (ok) {
+      setRatingIds((prev) => addTo(prev, item.id));
+    }
+  }
+
+  /** Closes the rating prompt; the listen is already recorded either way. */
+  function finishListened(id: string): void {
+    setRatingIds((prev) => removeFrom(prev, id));
+    setHiddenIds((prev) => addTo(prev, id));
+    refresh();
+  }
+
+  async function handleRate(
+    item: Recommendation,
+    score: number,
+  ): Promise<void> {
+    const ok = await withPending(
+      item.id,
+      (token) => rateAlbum(token, item.album.id, score),
+      "Could not save your rating.",
+    );
+    if (ok) {
+      finishListened(item.id);
+    }
+  }
+
+  const notice = saved ? (
+    <div
+      role="status"
+      className="flex items-center gap-3 rounded-panel border border-border-subtle bg-surface-2 px-3 py-2 text-sm"
+    >
+      <span>Saved to your queue</span>
+      <span aria-hidden="true">·</span>
+      <button
+        type="button"
+        onClick={() => void handleUndo(saved)}
+        className={buttonVariants({ variant: "tertiary", size: "sm" })}
+      >
+        Undo
+      </button>
+    </div>
+  ) : null;
 
   if (result.kind === "error") {
     return (
@@ -133,7 +281,7 @@ export function Recommendations({ result }: RecommendationsProps) {
         <button
           type="button"
           onClick={() => router.refresh()}
-          className="rounded-full border border-border-strong px-3 py-1 text-xs font-medium"
+          className={buttonVariants({ variant: "secondary", size: "sm" })}
         >
           Try again
         </button>
@@ -147,79 +295,142 @@ export function Recommendations({ result }: RecommendationsProps) {
     const empty =
       EMPTY_STATES[result.status === "ok" ? "exhausted" : result.status];
     return (
-      <div
-        className="flex flex-col items-start gap-2 text-sm"
-        data-testid="recommendations-empty"
-      >
-        <p className="opacity-70">{empty.message}</p>
-        <Link
-          href={empty.href}
-          className="text-xs font-semibold text-text-secondary underline-offset-4 hover:underline"
+      <div className="flex flex-col gap-4">
+        {notice}
+        {error ? (
+          <p className="text-sm text-danger" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div
+          className="flex flex-col items-start gap-2 text-sm"
+          data-testid="recommendations-empty"
         >
-          {empty.actionLabel}
-        </Link>
+          <p className="opacity-70">{empty.message}</p>
+          <Link
+            href={empty.href}
+            className="text-xs font-semibold text-text-secondary underline-offset-4 hover:underline"
+          >
+            {empty.actionLabel}
+          </Link>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-4">
+      {notice}
       {error ? (
         <p className="text-sm text-danger" role="alert">
           {error}
         </p>
       ) : null}
       <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {visible.map((item) => (
-          <li
-            key={item.id}
-            className="flex items-center gap-4 rounded-panel border border-border-subtle p-3"
-          >
-            <Link
-              href={`/albums/${item.album.id}`}
-              className="flex flex-1 items-center gap-4"
+        {visible.map((item) => {
+          const pending = pendingIds.has(item.id);
+          const title = item.album.title;
+          return (
+            <li
+              key={item.id}
+              className="flex flex-col gap-3 rounded-panel border border-border-subtle p-3"
             >
-              {item.album.coverUrl ? (
-                // Remote cover art rendered with a plain <img>; next/image
-                // remote-pattern config is deferred (same as the search grid).
-                <img
-                  src={item.album.coverUrl}
-                  alt={`${item.album.title} cover`}
-                  className="h-16 w-16 rounded-artwork object-cover"
-                  data-testid="recommendation-cover"
-                />
+              <Link
+                href={`/albums/${item.album.id}`}
+                className="flex items-center gap-4"
+              >
+                {item.album.coverUrl ? (
+                  // Remote cover art rendered with a plain <img>; next/image
+                  // remote-pattern config is deferred (same as the search grid).
+                  <img
+                    src={item.album.coverUrl}
+                    alt={`${title} cover`}
+                    className="h-16 w-16 rounded-artwork object-cover"
+                    data-testid="recommendation-cover"
+                  />
+                ) : (
+                  <div
+                    className="flex h-16 w-16 items-center justify-center rounded-artwork bg-surface-2 text-xl font-semibold text-text-secondary"
+                    data-testid="recommendation-cover-placeholder"
+                  >
+                    {title.charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-sm font-semibold">{title}</span>
+                  <span className="text-xs opacity-70">
+                    {item.album.primaryArtistName}
+                    {item.album.releaseYear
+                      ? ` · ${item.album.releaseYear}`
+                      : ""}
+                  </span>
+                  <span className="text-xs font-medium text-text-secondary">
+                    {reasonLabel(item)}
+                  </span>
+                </div>
+              </Link>
+              {ratingIds.has(item.id) ? (
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="opacity-70">Logged. Rate it?</span>
+                  <RatingScale
+                    value={null}
+                    variant="personal"
+                    interactive
+                    disabled={pending}
+                    onChange={(score) => void handleRate(item, score)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => finishListened(item.id)}
+                    disabled={pending}
+                    className={SECONDARY_ACTION}
+                  >
+                    Skip
+                  </button>
+                </div>
               ) : (
-                <div
-                  className="flex h-16 w-16 items-center justify-center rounded-artwork bg-surface-2 text-xl font-semibold text-text-secondary"
-                  data-testid="recommendation-cover-placeholder"
-                >
-                  {item.album.title.charAt(0).toUpperCase()}
+                <div className="flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleSave(item)}
+                    disabled={pending}
+                    aria-label={`Save ${title}`}
+                    title="Save to your listening queue"
+                    className={buttonVariants({
+                      variant: "primary",
+                      size: "sm",
+                    })}
+                  >
+                    <Bookmark aria-hidden="true" className="h-4 w-4" />
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleListened(item)}
+                    disabled={pending}
+                    aria-label={`Mark ${title} as listened`}
+                    title="Log a listen"
+                    className={SECONDARY_ACTION}
+                  >
+                    <Check aria-hidden="true" className="h-4 w-4" />
+                    Listened
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDismiss(item.id)}
+                    disabled={pending}
+                    aria-label={`Not for me: ${title}`}
+                    title="Hide this recommendation"
+                    className={cn(SECONDARY_ACTION, "ml-auto")}
+                  >
+                    <X aria-hidden="true" className="h-4 w-4" />
+                    Not for me
+                  </button>
                 </div>
               )}
-              <div className="flex flex-col gap-0.5">
-                <span className="text-sm font-semibold">
-                  {item.album.title}
-                </span>
-                <span className="text-xs opacity-70">
-                  {item.album.primaryArtistName}
-                  {item.album.releaseYear ? ` · ${item.album.releaseYear}` : ""}
-                </span>
-                <span className="text-xs font-medium text-text-secondary">
-                  {reasonLabel(item)}
-                </span>
-              </div>
-            </Link>
-            <button
-              type="button"
-              onClick={() => void handleDismiss(item.id)}
-              disabled={pendingIds.has(item.id)}
-              className="shrink-0 rounded-full border border-border-strong px-3 py-1 text-xs font-medium opacity-70 hover:opacity-100 disabled:opacity-40"
-              aria-label={`Dismiss ${item.album.title}`}
-            >
-              {pendingIds.has(item.id) ? "Dismissing…" : "Dismiss"}
-            </button>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
