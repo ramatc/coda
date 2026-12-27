@@ -310,9 +310,11 @@ export function Recommendations({ result }: RecommendationsProps) {
   }
 
   const notice = saved ? (
+    // Fixed overlay, not in the page flow: when it closes on its own the cards
+    // must not jump up under the pointer (that caused misclicks).
     <div
       role="status"
-      className="flex items-center gap-3 rounded-panel border border-border-subtle bg-surface-2 px-3 py-2 text-sm"
+      className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-panel border border-border-subtle bg-surface-2 px-3 py-2 text-sm shadow-lg"
     >
       <span>Saved to your queue</span>
       <span aria-hidden="true">·</span>

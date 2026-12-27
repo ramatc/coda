@@ -252,6 +252,25 @@ describe("Recommendation card actions", () => {
     await waitFor(() => expect(screen.queryByText("OK Computer")).toBeNull());
   });
 
+  it("moves keyboard focus into the rating prompt after logging a listen", async () => {
+    render(<Recommendations result={OK(ITEMS)} />);
+
+    fireEvent.click(screen.getByLabelText("Mark OK Computer as listened"));
+
+    const firstStep = await screen.findByLabelText("Rate 1 out of 10");
+    await waitFor(() => expect(document.activeElement).toBe(firstStep));
+  });
+
+  it("shows the saved notice as an overlay so the cards do not shift when it closes", async () => {
+    render(<Recommendations result={OK(ITEMS)} />);
+
+    fireEvent.click(screen.getByLabelText("Save OK Computer"));
+
+    const notice = await screen.findByRole("status");
+    expect(notice.textContent).toContain("Saved to your queue");
+    expect(notice.className).toMatch(/\bfixed\b/);
+  });
+
   it("keeps the rating prompt open when a refresh drops the just-listened album", async () => {
     const { rerender } = render(<Recommendations result={OK(ITEMS)} />);
     fireEvent.click(screen.getByLabelText("Mark OK Computer as listened"));
