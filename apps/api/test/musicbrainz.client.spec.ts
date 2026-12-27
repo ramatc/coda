@@ -51,6 +51,19 @@ describe("MusicBrainzClient", () => {
     expect(init.headers["user-agent"]).toBe("Coda/1.0 (https://coda.test)");
   });
 
+  it("uses the public host when the base URL override is left blank", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ "release-groups": [] }));
+    const client = new MusicBrainzClient(
+      fakeConfig({ MUSICBRAINZ_BASE_URL: "" }),
+    );
+
+    await client.lookupAlbum("OK Computer", "Radiohead");
+
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(
+      /^https:\/\/musicbrainz\.org\/ws\/2\//,
+    );
+  });
+
   it("normalizes the top release-group into mbid, artist, and weighted genres", async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse({

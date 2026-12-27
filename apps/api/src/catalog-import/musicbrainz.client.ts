@@ -63,8 +63,10 @@ export class MusicBrainzClient {
   private gate: Promise<void> = Promise.resolve();
 
   constructor(private readonly config: ConfigService) {
+    // `||`, not `??`: a blank `MUSICBRAINZ_BASE_URL=` line in `.env` arrives as
+    // an empty string, and every lookup would fail with "Invalid URL".
     this.baseUrl =
-      config.get<string>(MUSICBRAINZ_BASE_URL_ENV) ?? DEFAULT_BASE_URL;
+      config.get<string>(MUSICBRAINZ_BASE_URL_ENV) || DEFAULT_BASE_URL;
   }
 
   /**

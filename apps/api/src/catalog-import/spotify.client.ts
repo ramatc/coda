@@ -81,12 +81,13 @@ export class SpotifyClient {
   private pendingTokenRequest: Promise<string> | undefined;
 
   constructor(private readonly config: ConfigService) {
+    // `||`, not `??`: a blank line in `.env` arrives as an empty string.
     this.accountsBaseUrl =
-      config.get<string>("SPOTIFY_ACCOUNTS_URL") ?? DEFAULT_ACCOUNTS_BASE_URL;
+      config.get<string>("SPOTIFY_ACCOUNTS_URL") || DEFAULT_ACCOUNTS_BASE_URL;
     this.apiBaseUrl =
-      config.get<string>("SPOTIFY_API_URL") ?? DEFAULT_API_BASE_URL;
+      config.get<string>("SPOTIFY_API_URL") || DEFAULT_API_BASE_URL;
     this.seedQuery =
-      config.get<string>("SPOTIFY_SEED_QUERY") ?? DEFAULT_SEED_QUERY;
+      config.get<string>("SPOTIFY_SEED_QUERY") || DEFAULT_SEED_QUERY;
   }
 
   /**
