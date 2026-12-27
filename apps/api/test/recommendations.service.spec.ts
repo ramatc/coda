@@ -125,7 +125,9 @@ describe("RecommendationsService", () => {
   beforeEach(() => {
     fake = createFakePrisma();
     generation = {
-      generateForUser: vi.fn().mockResolvedValue({ generated: 0, pruned: 0 }),
+      generateForUser: vi
+        .fn()
+        .mockResolvedValue({ generated: 0, pruned: 0, outcome: "no_taste" }),
     };
     service = new RecommendationsService(
       fake.prisma,
@@ -138,7 +140,7 @@ describe("RecommendationsService", () => {
     pushReco(fake, { id: REC_1, score: 0.4 });
     pushReco(fake, { id: REC_2, score: 0.9 });
 
-    const items = await service.getRecommendations(CLERK_ID);
+    const { items } = await service.getRecommendations(CLERK_ID);
 
     expect(items.map((i) => i.id)).toEqual([REC_2, REC_1]);
     expect(items[0].album.releaseYear).toBe(1997);
@@ -165,7 +167,7 @@ describe("RecommendationsService", () => {
       });
       fake.engage(relation, USER_ID, "album-1");
 
-      const items = await service.getRecommendations(CLERK_ID);
+      const { items } = await service.getRecommendations(CLERK_ID);
 
       expect(items.map((i) => i.id)).toEqual([REC_2]);
     },
@@ -175,7 +177,7 @@ describe("RecommendationsService", () => {
     pushReco(fake, { id: REC_1, score: 0.9 });
     fake.engage("listens", "other-user", "album-1");
 
-    const items = await service.getRecommendations(CLERK_ID);
+    const { items } = await service.getRecommendations(CLERK_ID);
 
     expect(items.map((i) => i.id)).toEqual([REC_1]);
   });
@@ -183,7 +185,7 @@ describe("RecommendationsService", () => {
   it("degrades to an empty list (no generation) when the local user is unsynced", async () => {
     fake.users.clear();
 
-    const items = await service.getRecommendations(CLERK_ID);
+    const { items } = await service.getRecommendations(CLERK_ID);
 
     expect(items).toEqual([]);
     expect(generation.generateForUser).not.toHaveBeenCalled();
@@ -192,13 +194,60 @@ describe("RecommendationsService", () => {
   it("generates synchronously on a cold read (no ACTIVE rows yet) then returns them", async () => {
     generation.generateForUser.mockImplementation(async () => {
       pushReco(fake, { id: REC_1, score: 0.7 });
-      return { generated: 1, pruned: 0 };
+      return { generated: 1, pruned: 0, outcome: "generated" };
     });
 
-    const items = await service.getRecommendations(CLERK_ID);
+    const { items } = await service.getRecommendations(CLERK_ID);
 
     expect(generation.generateForUser).toHaveBeenCalledWith(USER_ID);
     expect(items.map((i) => i.id)).toEqual([REC_1]);
+  });
+
+  it("reports `ok` when there are recommendations", async () => {
+    pushReco(fake, { id: REC_1, score: 0.7 });
+
+    const { status } = await service.getRecommendations(CLERK_ID);
+
+    expect(status).toBe("ok");
+  });
+
+  it("reports `needs_preferences` for an unsynced user", async () => {
+    fake.users.clear();
+
+    const { status } = await service.getRecommendations(CLERK_ID);
+
+    expect(status).toBe("needs_preferences");
+  });
+
+  it.each([
+    ["no_taste", "needs_preferences"],
+    ["no_candidates", "no_candidates"],
+    ["exhausted", "exhausted"],
+  ] as const)(
+    "maps an empty cold-read generation outcome `%s` to status `%s`",
+    async (outcome, expected) => {
+      generation.generateForUser.mockResolvedValue({
+        generated: 0,
+        pruned: 0,
+        outcome,
+      });
+
+      const result = await service.getRecommendations(CLERK_ID);
+
+      expect(result).toEqual({ status: expected, items: [] });
+    },
+  );
+
+  it("reports `exhausted` when generation produced rows but the caller engaged with all of them", async () => {
+    generation.generateForUser.mockImplementation(async () => {
+      pushReco(fake, { id: REC_1, score: 0.7 });
+      fake.engage("wantToListen", USER_ID, "album-1");
+      return { generated: 1, pruned: 0, outcome: "generated" };
+    });
+
+    const result = await service.getRecommendations(CLERK_ID);
+
+    expect(result).toEqual({ status: "exhausted", items: [] });
   });
 
   it("dismisses one of the caller's own recommendations", async () => {

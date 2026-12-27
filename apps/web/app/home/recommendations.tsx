@@ -7,12 +7,44 @@ import { useAuth } from "@clerk/nextjs";
 import {
   dismissRecommendation,
   type Recommendation,
+  type RecommendationsResult,
+  type RecommendationsStatus,
 } from "../../lib/recommendations";
 
 interface RecommendationsProps {
-  /** The server-fetched initial recommendations (strongest score first). */
-  items: Recommendation[];
+  /** The server-fetched recommendations (strongest first), or a load error. */
+  result: RecommendationsResult;
 }
+
+type EmptyStatus = Exclude<RecommendationsStatus, "ok">;
+
+/**
+ * Copy + next step for each reason the list can be empty. Each one names the
+ * real cause, so nobody is told to "rate more albums" when the catalog simply
+ * has nothing for them or when the request failed.
+ */
+const EMPTY_STATES: Record<
+  EmptyStatus,
+  { message: string; actionLabel: string; href: string }
+> = {
+  needs_preferences: {
+    message: "Tell us what you like and we'll start recommending albums.",
+    actionLabel: "Pick your genres",
+    href: "/onboarding",
+  },
+  no_candidates: {
+    message:
+      "Nothing in the catalog matches your taste yet. New albums arrive regularly.",
+    actionLabel: "Browse albums",
+    href: "/search",
+  },
+  exhausted: {
+    message:
+      "You've been through every recommendation for now. Rate or log a few more albums to unlock new ones.",
+    actionLabel: "Find albums to rate",
+    href: "/search",
+  },
+};
 
 /** Human-facing "why" line for a recommendation, orphan-safe for a null reason. */
 function reasonLabel(recommendation: Recommendation): string {
@@ -32,13 +64,14 @@ function reasonLabel(recommendation: Recommendation): string {
  * `router.refresh()`es so the server page refetches the (now shorter) list —
  * the same server-authoritative pattern as the album-actions island. A failed
  * dismiss surfaces an inline error and keeps the card (no optimistic removal on
- * failure). An empty list renders an explicit empty state rather than nothing.
+ * failure). An empty list renders the empty state matching the API's `status`
+ * (never a generic one), and a failed load renders a retryable error.
  *
  * Only recommendations are surfaced here — NOT the user's own activity (that
  * lives at `/activity`), per the spec's `/home` scope ("surfaces
  * recommendations/highlights only").
  */
-export function Recommendations({ items }: RecommendationsProps) {
+export function Recommendations({ result }: RecommendationsProps) {
   const { getToken } = useAuth();
   const router = useRouter();
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
@@ -50,6 +83,7 @@ export function Recommendations({ items }: RecommendationsProps) {
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
 
+  const items = result.kind === "loaded" ? result.items : [];
   const visible = items.filter((item) => !dismissedIds.has(item.id));
 
   async function handleDismiss(id: string): Promise<void> {
@@ -88,14 +122,43 @@ export function Recommendations({ items }: RecommendationsProps) {
     }
   }
 
-  if (visible.length === 0) {
+  if (result.kind === "error") {
     return (
-      <p
-        className="text-sm italic opacity-60"
+      <div
+        role="alert"
+        className="flex flex-wrap items-center gap-3 text-sm"
+        data-testid="recommendations-error"
+      >
+        <span>We couldn't load your recommendations right now.</span>
+        <button
+          type="button"
+          onClick={() => router.refresh()}
+          className="rounded-full border border-border-strong px-3 py-1 text-xs font-medium"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+  if (visible.length === 0) {
+    // The list the server sent was non-empty but the user dismissed every
+    // card: that is exhaustion, whatever the original status said.
+    const empty =
+      EMPTY_STATES[result.status === "ok" ? "exhausted" : result.status];
+    return (
+      <div
+        className="flex flex-col items-start gap-2 text-sm"
         data-testid="recommendations-empty"
       >
-        No recommendations yet. Rate a few albums you love and check back soon.
-      </p>
+        <p className="opacity-70">{empty.message}</p>
+        <Link
+          href={empty.href}
+          className="text-xs font-semibold text-text-secondary underline-offset-4 hover:underline"
+        >
+          {empty.actionLabel}
+        </Link>
+      </div>
     );
   }
 

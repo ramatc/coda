@@ -3,14 +3,15 @@ import { RecommendationStatus } from "@coda/db";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import {
   RecommendationsService,
-  type RecommendationItem,
+  type RecommendationsResponse,
 } from "./recommendations.service.js";
 
 /**
  * Recommendations endpoints (PR11), behind the global {@link ClerkGuard}.
  *
- * - `GET /recommendations` → the caller's own `ACTIVE` recommendations for
- *   `/home`, strongest first (heuristically generated from onboarding
+ * - `GET /recommendations` → `{ status, items }`: the caller's own `ACTIVE`
+ *   recommendations for `/home`, strongest first, plus why the list is empty
+ *   when it is (heuristically generated from onboarding
  *   preferences + tracked taste weighted by popularity — no embeddings).
  * - `POST /recommendations/:id/dismiss` → dismisses one recommendation so it is
  *   excluded from future generation runs.
@@ -26,7 +27,7 @@ export class RecommendationsController {
   @Get()
   getRecommendations(
     @CurrentUser("sub") clerkUserId: string,
-  ): Promise<RecommendationItem[]> {
+  ): Promise<RecommendationsResponse> {
     return this.recommendations.getRecommendations(clerkUserId);
   }
 

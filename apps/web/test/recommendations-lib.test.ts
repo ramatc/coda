@@ -27,12 +27,19 @@ describe("fetchRecommendations", () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(
-        new Response(JSON.stringify([RECOMMENDATION]), { status: 200 }),
+        new Response(
+          JSON.stringify({ status: "ok", items: [RECOMMENDATION] }),
+          { status: 200 },
+        ),
       );
 
-    const items = await fetchRecommendations("test-token");
+    const result = await fetchRecommendations("test-token");
 
-    expect(items).toEqual([RECOMMENDATION]);
+    expect(result).toEqual({
+      kind: "loaded",
+      status: "ok",
+      items: [RECOMMENDATION],
+    });
     const url = fetchMock.mock.calls[0]?.[0];
     expect(String(url)).toContain("/recommendations");
     const init = fetchMock.mock.calls[0]?.[1];
@@ -41,18 +48,40 @@ describe("fetchRecommendations", () => {
     );
   });
 
-  it("fails safe to an empty list on a non-OK response", async () => {
+  it("passes an empty-list status through so the UI can explain it", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ status: "exhausted", items: [] }), {
+        status: 200,
+      }),
+    );
+
+    expect(await fetchRecommendations("test-token")).toEqual({
+      kind: "loaded",
+      status: "exhausted",
+      items: [],
+    });
+  });
+
+  it("reports an error (not an empty list) on a non-OK response", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response("nope", { status: 500 }),
     );
 
-    expect(await fetchRecommendations("test-token")).toEqual([]);
+    expect(await fetchRecommendations("test-token")).toEqual({ kind: "error" });
   });
 
-  it("fails safe to an empty list on a network error", async () => {
+  it("reports an error on a network failure", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
 
-    expect(await fetchRecommendations(null)).toEqual([]);
+    expect(await fetchRecommendations(null)).toEqual({ kind: "error" });
+  });
+
+  it("reports an error when a 200 carries an unexpected shape", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify([RECOMMENDATION]), { status: 200 }),
+    );
+
+    expect(await fetchRecommendations("test-token")).toEqual({ kind: "error" });
   });
 });
 

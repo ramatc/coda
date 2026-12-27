@@ -118,7 +118,7 @@ export default async function HomePage() {
             <h2 className="text-sm font-semibold uppercase tracking-wide text-text-secondary">
               For your ears
             </h2>
-            <Recommendations items={recommendations} />
+            <Recommendations result={recommendations} />
           </section>
         </main>
 

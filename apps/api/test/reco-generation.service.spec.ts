@@ -158,6 +158,14 @@ function createFakePrisma() {
       return albumIds.length;
     },
     album: {
+      count: async (args: {
+        where: { genres: { some: { genreId: { in: string[] } } } };
+      }) => {
+        const set = args.where.genres.some.genreId.in;
+        return albums.filter((a) =>
+          a.genres.some((g) => set.includes(g.genreId)),
+        ).length;
+      },
       findMany: async (args: {
         where?: {
           id?: { in?: string[]; notIn?: string[] };
@@ -335,6 +343,45 @@ describe("RecoGenerationService", () => {
     fake.wantToListen.length = 0;
     await service.generateForUser(USER_ID);
     expect(activeAlbumIds(fake)).toContain(ALBUM_MATCH);
+  });
+
+  it("reports `generated` when it produced recommendations", async () => {
+    seedCatalog(fake);
+
+    const result = await service.generateForUser(USER_ID);
+
+    expect(result.outcome).toBe("generated");
+  });
+
+  it("reports `no_taste` for a user with no genre preferences", async () => {
+    const result = await service.generateForUser(USER_ID);
+
+    expect(result.outcome).toBe("no_taste");
+  });
+
+  it("reports `no_candidates` when the catalog has nothing in the user's genres", async () => {
+    fake.genres.set(GENRE_ROCK, "Rock");
+    fake.genrePrefs.push({ genreId: GENRE_ROCK, weight: 1 });
+
+    const result = await service.generateForUser(USER_ID);
+
+    expect(result.outcome).toBe("no_candidates");
+  });
+
+  it("reports `exhausted` when every matching album is already listened/rated/saved/dismissed", async () => {
+    fake.genres.set(GENRE_ROCK, "Rock");
+    fake.genrePrefs.push({ genreId: GENRE_ROCK, weight: 1 });
+    fake.albums.push({
+      id: ALBUM_MATCH,
+      popularityScore: 50,
+      primaryArtistId: OTHER_ARTIST,
+      genres: [{ genreId: GENRE_ROCK, weight: 1 }],
+    });
+    fake.wantToListen.push({ albumId: ALBUM_MATCH });
+
+    const result = await service.generateForUser(USER_ID);
+
+    expect(result.outcome).toBe("exhausted");
   });
 
   it("never re-surfaces a dismissed album, and leaves the dismissal intact", async () => {
