@@ -25,7 +25,7 @@ describe("buildCorsOptions", () => {
     const options = buildCorsOptions(fakeConfig("https://coda.test"));
 
     expect(options.origin).toBe("https://coda.test");
-    expect(options.methods).toEqual(["GET", "POST", "PATCH", "DELETE"]);
+    expect(options.methods).toEqual(["GET", "POST", "PUT", "PATCH", "DELETE"]);
     expect(options.allowedHeaders).toEqual(["Content-Type", "Authorization"]);
   });
 
