@@ -5,6 +5,10 @@ import {
   scoreCandidate,
   type TasteProfile,
 } from "../src/recommendations/reco-generation.service.js";
+import {
+  CANDIDATE_LIMIT,
+  MAX_ACTIVE_RECOMMENDATIONS,
+} from "../src/recommendations/recommendations.constants.js";
 import type { PrismaService } from "../src/prisma/prisma.service.js";
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
@@ -168,10 +172,10 @@ function createFakePrisma() {
       },
       findMany: async (args: {
         where?: {
-          id?: { in?: string[]; notIn?: string[] };
+          id?: { in?: string[]; notIn?: string[]; gte?: string; lt?: string };
           genres?: { some: { genreId: { in: string[] } } };
         };
-        orderBy?: { popularityScore?: "desc" };
+        orderBy?: { popularityScore?: "desc"; id?: "asc" };
         take?: number;
       }) => {
         const where = args.where ?? {};
@@ -187,6 +191,16 @@ function createFakePrisma() {
         }
         if (where.id?.notIn) {
           rows = rows.filter((a) => !where.id?.notIn?.includes(a.id));
+        }
+        const { gte, lt } = where.id ?? {};
+        if (gte !== undefined) {
+          rows = rows.filter((a) => a.id >= gte);
+        }
+        if (lt !== undefined) {
+          rows = rows.filter((a) => a.id < lt);
+        }
+        if (args.orderBy?.id === "asc") {
+          rows.sort((a, b) => (a.id < b.id ? -1 : 1));
         }
         if (args.orderBy?.popularityScore === "desc") {
           rows.sort((a, b) => b.popularityScore - a.popularityScore);
@@ -443,6 +457,193 @@ describe("RecoGenerationService", () => {
     expect(result.generated).toBe(0);
     expect(activeAlbumIds(fake)).toHaveLength(0);
   });
+
+  /** A deterministic UUID-shaped id, unique per (group, n). */
+  function fixtureId(group: string, n: number): string {
+    return `${group.repeat(8)}-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  }
+
+  function seedRockAlbums(
+    group: string,
+    count: number,
+    overrides: (n: number) => Partial<AlbumFixture> = () => ({}),
+  ): string[] {
+    return Array.from({ length: count }, (_, n) => {
+      const id = fixtureId(group, n);
+      fake.albums.push({
+        id,
+        popularityScore: 100,
+        primaryArtistId: `artist-${group}-${n}`,
+        genres: [{ genreId: GENRE_ROCK, weight: 1 }],
+        ...overrides(n),
+      });
+      return id;
+    });
+  }
+
+  it("does not let one artist take every slot", async () => {
+    fake.genrePrefs.push({ genreId: GENRE_ROCK, weight: 1 });
+    fake.artistFavorites.push({ artistId: FAV_ARTIST });
+    seedRockAlbums("d", 60, () => ({ primaryArtistId: FAV_ARTIST }));
+    const others = seedRockAlbums("e", 60);
+
+    await service.generateForUser(USER_ID);
+
+    const ids = activeAlbumIds(fake);
+    expect(ids).toHaveLength(MAX_ACTIVE_RECOMMENDATIONS);
+    expect(ids.filter((id) => others.includes(id))).toHaveLength(40);
+  });
+
+  it("reserves a fifth of the list for albums beyond the popular pool", async () => {
+    fake.genrePrefs.push({ genreId: GENRE_ROCK, weight: 1 });
+    seedRockAlbums("d", CANDIDATE_LIMIT);
+    const obscure = seedRockAlbums("e", 30, () => ({ popularityScore: 0 }));
+
+    await service.generateForUser(USER_ID);
+
+    const active = [...fake.recos.values()];
+    const explored = active.filter((r) => obscure.includes(r.albumId));
+    expect(active).toHaveLength(MAX_ACTIVE_RECOMMENDATIONS);
+    expect(explored).toHaveLength(MAX_ACTIVE_RECOMMENDATIONS / 5);
+    expect(explored[0].reason).toMatchObject({ explore: true });
+  });
+
+  describe("negative signals", () => {
+    const ROCK_PICK = fixtureId("1", 1);
+    const JAZZ_PICK = fixtureId("1", 2);
+    const DISLIKED = fixtureId("1", 3);
+
+    function scoreOf(albumId: string): number {
+      const row = [...fake.recos.values()].find((r) => r.albumId === albumId);
+      expect(row).toBeDefined();
+      return (row as RecoRow).score;
+    }
+
+    function dismiss(albumId: string): void {
+      fake.recos.set(`${USER_ID}:${albumId}`, {
+        id: `rec-${albumId}`,
+        userId: USER_ID,
+        albumId,
+        score: 0.9,
+        reason: null,
+        status: RecommendationStatus.DISMISSED,
+        generatedAt: new Date(),
+      });
+    }
+
+    function album(id: string, genreId: string, artistId: string): void {
+      fake.albums.push({
+        id,
+        popularityScore: 0,
+        primaryArtistId: artistId,
+        genres: [{ genreId, weight: 1 }],
+      });
+    }
+
+    beforeEach(() => {
+      fake.genrePrefs.push(
+        { genreId: GENRE_ROCK, weight: 1 },
+        { genreId: GENRE_JAZZ, weight: 1 },
+      );
+      album(ROCK_PICK, GENRE_ROCK, "artist-rock");
+      album(JAZZ_PICK, GENRE_JAZZ, "artist-jazz");
+    });
+
+    it("lowers a genre after a low rating", async () => {
+      album(DISLIKED, GENRE_ROCK, "artist-disliked");
+      fake.ratings.push({ albumId: DISLIKED, score: 2 });
+
+      await service.generateForUser(USER_ID);
+
+      expect(scoreOf(ROCK_PICK)).toBeLessThan(scoreOf(JAZZ_PICK));
+    });
+
+    it("lowers a genre after a dismissal, but less than after a low rating", async () => {
+      album(DISLIKED, GENRE_ROCK, "artist-disliked");
+      dismiss(DISLIKED);
+      await service.generateForUser(USER_ID);
+      const afterDismissal = scoreOf(ROCK_PICK);
+      expect(afterDismissal).toBeLessThan(scoreOf(JAZZ_PICK));
+
+      fake.recos.clear();
+      fake.ratings.push({ albumId: DISLIKED, score: 2 });
+      await service.generateForUser(USER_ID);
+      expect(scoreOf(ROCK_PICK)).toBeLessThan(afterDismissal);
+    });
+
+    it("does not let vote counts amplify a low rating", async () => {
+      album(DISLIKED, GENRE_ROCK, "artist-disliked");
+      fake.ratings.push({ albumId: DISLIKED, score: 2 });
+      await service.generateForUser(USER_ID);
+      const withOneVote = scoreOf(ROCK_PICK);
+
+      const disliked = fake.albums.find((a) => a.id === DISLIKED);
+      (disliked as AlbumFixture).genres = [{ genreId: GENRE_ROCK, weight: 12 }];
+      await service.generateForUser(USER_ID);
+
+      expect(scoreOf(ROCK_PICK)).toBe(withOneVote);
+    });
+
+    it("takes a middling rating as no signal", async () => {
+      album(DISLIKED, GENRE_ROCK, "artist-disliked");
+      fake.ratings.push({ albumId: DISLIKED, score: 5 });
+
+      await service.generateForUser(USER_ID);
+
+      expect(scoreOf(ROCK_PICK)).toBe(scoreOf(JAZZ_PICK));
+    });
+
+    it("never erases a genre the user chose", async () => {
+      for (let n = 10; n < 40; n += 1) {
+        album(fixtureId("1", n), GENRE_ROCK, `artist-${n}`);
+        fake.ratings.push({ albumId: fixtureId("1", n), score: 1 });
+      }
+
+      await service.generateForUser(USER_ID);
+
+      expect(scoreOf(ROCK_PICK)).toBeGreaterThan(0);
+    });
+
+    it("lowers other albums by a disliked artist", async () => {
+      const sameArtist = fixtureId("1", 4);
+      album(DISLIKED, GENRE_ROCK, "artist-disliked");
+      album(sameArtist, GENRE_ROCK, "artist-disliked");
+      fake.ratings.push({ albumId: DISLIKED, score: 2 });
+
+      await service.generateForUser(USER_ID);
+
+      expect(scoreOf(sameArtist)).toBeLessThan(scoreOf(ROCK_PICK));
+    });
+
+    it("does not penalize an artist the user favors", async () => {
+      const sameArtist = fixtureId("1", 4);
+      fake.artistFavorites.push({ artistId: FAV_ARTIST });
+      album(DISLIKED, GENRE_ROCK, FAV_ARTIST);
+      album(sameArtist, GENRE_ROCK, FAV_ARTIST);
+      dismiss(DISLIKED);
+
+      await service.generateForUser(USER_ID);
+
+      expect(scoreOf(sameArtist) - scoreOf(ROCK_PICK)).toBeCloseTo(0.35, 5);
+    });
+  });
+
+  it("never explores an excluded or off-taste album", async () => {
+    fake.genrePrefs.push({ genreId: GENRE_ROCK, weight: 1 });
+    seedRockAlbums("d", CANDIDATE_LIMIT);
+    const [listened] = seedRockAlbums("e", 1, () => ({ popularityScore: 0 }));
+    const [offTaste] = seedRockAlbums("f", 1, () => ({
+      popularityScore: 0,
+      genres: [{ genreId: GENRE_POP, weight: 1 }],
+    }));
+    fake.listens.push({ albumId: listened });
+
+    await service.generateForUser(USER_ID);
+
+    const ids = activeAlbumIds(fake);
+    expect(ids).not.toContain(listened);
+    expect(ids).not.toContain(offTaste);
+  });
 });
 
 describe("scoreCandidate (pure heuristic)", () => {
@@ -453,6 +654,7 @@ describe("scoreCandidate (pure heuristic)", () => {
     ]),
     totalGenreWeight: 2,
     artistAffinity: new Set([FAV_ARTIST]),
+    artistAversion: new Map(),
     topGenreIds: [GENRE_ROCK, GENRE_JAZZ],
   };
   const genreNames = new Map([[GENRE_ROCK, "Rock"]]);
@@ -477,6 +679,27 @@ describe("scoreCandidate (pure heuristic)", () => {
       5,
     );
     expect(scored.reason).toEqual({ topGenre: "Rock", matchedArtist: true });
+  });
+
+  it("reads genre weights as relative to the album's strongest genre", () => {
+    // MusicBrainz weights are vote counts, not shares.
+    const scored = scoreCandidate(
+      {
+        id: ALBUM_MATCH,
+        popularityScore: 0,
+        primaryArtistId: OTHER_ARTIST,
+        genres: [
+          { genreId: GENRE_POP, weight: 10 },
+          { genreId: GENRE_ROCK, weight: 5 },
+        ],
+      },
+      taste,
+      0,
+      genreNames,
+    );
+
+    // rock is half as strong as pop here: 0.5 * (1 * 0.5) / 2.
+    expect(scored.score).toBeCloseTo(0.125, 5);
   });
 
   it("scores an off-taste album (no shared genre, no artist) at zero", () => {

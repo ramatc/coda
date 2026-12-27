@@ -19,7 +19,8 @@ export const REDIS_URL_ENV = "REDIS_URL";
 
 /**
  * Heuristic score weights (design "Recommendations v1 algorithm"):
- * `score = 0.5*genreOverlap + 0.35*artistOverlap + 0.15*log-normPopularity`.
+ * `score = 0.5*genreOverlap + 0.35*artistOverlap + 0.15*log-normPopularity`,
+ * minus {@link ARTIST_AVERSION_PENALTY} for artists the user disliked.
  * Seed values — tuned during beta (design Open Question). They sum to 1 so a
  * perfect-overlap, most-popular album scores 1.0.
  */
@@ -34,6 +35,32 @@ export const POPULARITY_WEIGHT = 0.15;
  * it) but does not signal positive taste.
  */
 export const HIGH_RATING_THRESHOLD = 7;
+
+/** A rating at or below this score is a negative taste signal. */
+export const LOW_RATING_THRESHOLD = 4;
+
+/**
+ * How strongly a disliked album counts against its genres and artist, from 0 to
+ * 1. A dismissal is weaker than a low rating: "Not for me" may be about that one
+ * album, and the user has not necessarily heard it.
+ */
+export const LOW_RATING_AVERSION = 1;
+export const DISMISSAL_AVERSION = 0.5;
+
+/** Genre weight removed by an album with full aversion. */
+export const AVERSION_GENRE_WEIGHT = 0.25;
+
+/**
+ * Share of a genre's positive weight that negative signals can never remove, so
+ * a genre the user chose is demoted but not erased.
+ */
+export const MIN_GENRE_WEIGHT_SHARE = 0.25;
+
+/** Score subtracted from an album whose artist has full aversion. */
+export const ARTIST_AVERSION_PENALTY = 0.2;
+
+/** Only the most recent dismissals shape taste; all of them stay excluded. */
+export const DISMISSALS_FOR_TASTE = 100;
 
 /**
  * Extra genre weight contributed by an album the user favorited or rated highly,
@@ -58,8 +85,22 @@ export const TOP_GENRES_FOR_PREFILTER = 5;
  */
 export const CANDIDATE_LIMIT = 300;
 
+/**
+ * How many on-taste albums are sampled from beyond the popular pool, so albums
+ * the popularity order would never reach get scored too. Only queried when the
+ * pool is full: with a smaller catalog every match is already a candidate.
+ */
+export const EXPLORATION_SAMPLE_SIZE = 60;
+
 /** How many `ACTIVE` recommendations a generation run keeps per user (~top 50). */
 export const MAX_ACTIVE_RECOMMENDATIONS = 50;
+
+/** Window over which the artist cap and the exploration share are applied. */
+export const RECO_PAGE_SIZE = 10;
+/** Most albums by one artist in each window, when others are available. */
+export const MAX_PER_ARTIST_PER_PAGE = 2;
+/** Positions of each window reserved for exploration picks (~20%). */
+export const EXPLORATION_SLOTS_PER_PAGE = 2;
 
 /** BullMQ queue holding per-user recommendation-generation jobs (Decision #7). */
 export const RECO_GENERATION_QUEUE = "reco-generation";

@@ -3,6 +3,7 @@ import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { RecommendationStatus } from "@coda/db";
 import { RecommendationsService } from "../src/recommendations/recommendations.service.js";
 import type { RecoGenerationService } from "../src/recommendations/reco-generation.service.js";
+import type { RecoQueue } from "../src/recommendations/reco.queue.js";
 import type { PrismaService } from "../src/prisma/prisma.service.js";
 
 const CLERK_ID = "clerk_1";
@@ -121,6 +122,7 @@ describe("RecommendationsService", () => {
   let fake: ReturnType<typeof createFakePrisma>;
   let generation: { generateForUser: ReturnType<typeof vi.fn> };
   let service: RecommendationsService;
+  let enqueue: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     fake = createFakePrisma();
@@ -129,9 +131,11 @@ describe("RecommendationsService", () => {
         .fn()
         .mockResolvedValue({ generated: 0, pruned: 0, outcome: "no_taste" }),
     };
+    enqueue = vi.fn().mockResolvedValue(undefined);
     service = new RecommendationsService(
       fake.prisma,
       generation as unknown as RecoGenerationService,
+      { enqueueDebouncedGeneration: enqueue } as unknown as RecoQueue,
     );
     fake.users.set(CLERK_ID, USER_ID);
   });
@@ -173,6 +177,63 @@ describe("RecommendationsService", () => {
       expect(items.map((i) => i.id)).toEqual([REC_2]);
     },
   );
+
+  it("shows at most two albums per artist in the top ten when others are available", async () => {
+    const add = (n: number, artistId: string, score: number) =>
+      pushReco(fake, {
+        id: `rec-${n}`,
+        score,
+        album: {
+          id: `album-${n}`,
+          title: `Album ${n}`,
+          coverUrl: null,
+          releaseDate: null,
+          primaryArtist: { id: artistId, name: artistId },
+        },
+      });
+    for (let n = 0; n < 5; n += 1) add(n, "same", 0.9);
+    for (let n = 5; n < 15; n += 1) add(n, `artist-${n}`, 0.5);
+
+    const { items } = await service.getRecommendations(CLERK_ID);
+
+    const topTen = items.slice(0, 10).map((i) => i.album.primaryArtistId);
+    expect(topTen.filter((id) => id === "same")).toHaveLength(2);
+    expect(items).toHaveLength(15);
+  });
+
+  it("enqueues a debounced regeneration after a dismissal", async () => {
+    pushReco(fake, { id: REC_1, score: 0.9 });
+
+    await service.dismiss(CLERK_ID, REC_1);
+
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith(USER_ID);
+  });
+
+  it("still dismisses when the regeneration cannot be enqueued", async () => {
+    pushReco(fake, { id: REC_1, score: 0.9 });
+    enqueue.mockRejectedValue(new Error("redis down"));
+
+    await expect(service.dismiss(CLERK_ID, REC_1)).resolves.toEqual({
+      id: REC_1,
+      status: RecommendationStatus.DISMISSED,
+    });
+  });
+
+  it("does not wait for the queue, which can stall while Redis is down", async () => {
+    pushReco(fake, { id: REC_1, score: 0.9 });
+    enqueue.mockReturnValue(new Promise(() => {}));
+
+    await expect(service.dismiss(CLERK_ID, REC_1)).resolves.toMatchObject({
+      id: REC_1,
+    });
+  }, 1000);
+
+  it("does not enqueue when there was nothing to dismiss", async () => {
+    await expect(service.dismiss(CLERK_ID, REC_1)).rejects.toThrow(
+      NotFoundException,
+    );
+    expect(enqueue).not.toHaveBeenCalled();
+  });
 
   it("ignores another user's engagement with the same album", async () => {
     pushReco(fake, { id: REC_1, score: 0.9 });

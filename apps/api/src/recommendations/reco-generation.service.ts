@@ -1,12 +1,22 @@
+import { randomUUID } from "node:crypto";
 import { Injectable, Logger } from "@nestjs/common";
 import { Prisma, RecommendationStatus } from "@coda/db";
 import { PrismaService } from "../prisma/prisma.service.js";
+import { arrangeRecommendations } from "./arrange-recommendations.js";
 import {
+  ARTIST_AVERSION_PENALTY,
   ARTIST_WEIGHT,
+  AVERSION_GENRE_WEIGHT,
   CANDIDATE_LIMIT,
+  DISMISSAL_AVERSION,
+  DISMISSALS_FOR_TASTE,
+  EXPLORATION_SAMPLE_SIZE,
   GENRE_WEIGHT,
   HIGH_RATING_THRESHOLD,
+  LOW_RATING_AVERSION,
+  LOW_RATING_THRESHOLD,
   MAX_ACTIVE_RECOMMENDATIONS,
+  MIN_GENRE_WEIGHT_SHARE,
   POPULARITY_WEIGHT,
   TASTE_ALBUM_GENRE_WEIGHT,
   TOP_GENRES_FOR_PREFILTER,
@@ -36,6 +46,11 @@ export interface RecoReason {
   topGenre: string | null;
   /** Whether the album's primary artist is one the user favors. */
   matchedArtist: boolean;
+  /**
+   * Set when the album came from the exploration sample. Internal: the read
+   * path uses it to place the row, and never returns it.
+   */
+  explore?: true;
 }
 
 /** A scored candidate album ready to persist as a recommendation. */
@@ -47,12 +62,14 @@ export interface ScoredCandidate {
 
 /** A user's derived taste profile (genre weights + artist affinity). */
 export interface TasteProfile {
-  /** Accumulated weight per genre id (onboarding prefs + tracked activity). */
+  /** Weight per genre id: onboarding prefs + liked albums - disliked albums. */
   genreWeight: Map<string, number>;
   /** Sum of all genre weights — the normaliser for `genreOverlap`. */
   totalGenreWeight: number;
   /** Artist ids the user favors (favorites + highly-rated/favorited albums). */
   artistAffinity: Set<string>;
+  /** How disliked an artist is (0 to 1). Never holds a favored artist. */
+  artistAversion: Map<string, number>;
   /** The strongest genre ids, seeding the candidate SQL prefilter. */
   topGenreIds: string[];
 }
@@ -66,10 +83,19 @@ interface CandidateGenre {
 /** A candidate album as selected from the genre prefilter. */
 interface CandidateAlbum {
   id: string;
+  /** Whether it came from the exploration sample, not the popular pool. */
+  explore?: boolean;
   popularityScore: number;
   primaryArtistId: string;
   genres: CandidateGenre[];
 }
+
+const CANDIDATE_SELECT = {
+  id: true,
+  popularityScore: true,
+  primaryArtistId: true,
+  genres: { select: { genreId: true, weight: true } },
+} satisfies Prisma.AlbumSelect;
 
 /**
  * Scores a single candidate album against a taste profile using the design's
@@ -77,6 +103,7 @@ interface CandidateAlbum {
  *
  * ```
  * score = 0.5*genreOverlap + 0.35*artistOverlap + 0.15*log-normPopularity
+ *         - 0.2*artistAversion   (never below 0)
  * ```
  *
  * - `genreOverlap` = (sum of taste weight × album-genre weight over the album's
@@ -102,7 +129,7 @@ export function scoreCandidate(
   let bestGenreId: string | null = null;
   let bestGenreContribution = 0;
 
-  for (const albumGenre of album.genres) {
+  for (const albumGenre of relativeGenres(album.genres)) {
     const tasteWeight = taste.genreWeight.get(albumGenre.genreId);
     if (tasteWeight === undefined) {
       continue;
@@ -126,10 +153,15 @@ export function scoreCandidate(
         Math.log1p(maxPopularity)
       : 0;
 
-  const score =
+  const aversion = taste.artistAversion.get(album.primaryArtistId) ?? 0;
+
+  const score = Math.max(
     GENRE_WEIGHT * genreOverlap +
-    ARTIST_WEIGHT * artistOverlap +
-    POPULARITY_WEIGHT * popularity;
+      ARTIST_WEIGHT * artistOverlap +
+      POPULARITY_WEIGHT * popularity -
+      ARTIST_AVERSION_PENALTY * aversion,
+    0,
+  );
 
   return {
     albumId: album.id,
@@ -137,6 +169,7 @@ export function scoreCandidate(
     reason: {
       topGenre: bestGenreId ? (genreNameById.get(bestGenreId) ?? null) : null,
       matchedArtist: artistOverlap === 1,
+      ...(album.explore ? { explore: true as const } : {}),
     },
   };
 }
@@ -145,8 +178,9 @@ export function scoreCandidate(
  * Recommendation generation (PR11, design Decision #7). Builds a user's taste
  * profile from their onboarding preferences plus tracked activity (favorites +
  * highly-rated albums), SQL-prefilters candidate albums by the user's strongest
- * genres, scores them with the heuristic {@link scoreCandidate}, and upserts the
- * top {@link MAX_ACTIVE_RECOMMENDATIONS} as `ACTIVE` `Recommendation` rows —
+ * genres, scores them with the heuristic {@link scoreCandidate}, picks a varied
+ * top set with {@link arrangeRecommendations}, and upserts its
+ * {@link MAX_ACTIVE_RECOMMENDATIONS} albums as `ACTIVE` `Recommendation` rows —
  * pruning any stale `ACTIVE` rows that fell out of the top set.
  *
  * Cold-start safe: a freshly-onboarded user with genre/artist preferences but no
@@ -208,12 +242,18 @@ export class RecoGenerationService {
       0,
     );
 
-    const top = candidates
-      .map((album) =>
-        scoreCandidate(album, taste, maxPopularity, genreNameById),
-      )
-      .sort((a, b) => b.score - a.score)
-      .slice(0, MAX_ACTIVE_RECOMMENDATIONS);
+    const ranked = candidates
+      .map((album) => ({
+        artistId: album.primaryArtistId,
+        explore: album.explore === true,
+        scored: scoreCandidate(album, taste, maxPopularity, genreNameById),
+      }))
+      .sort((a, b) => b.scored.score - a.scored.score);
+    const top = arrangeRecommendations(
+      ranked,
+      (candidate) => candidate,
+      MAX_ACTIVE_RECOMMENDATIONS,
+    ).map((candidate) => candidate.scored);
 
     const pruned = await this.persist(userId, top);
     return { generated: top.length, pruned, outcome: "generated" };
@@ -224,9 +264,13 @@ export class RecoGenerationService {
    * softer boost from the genres/artist of every album the user favorited or
    * rated highly (>= {@link HIGH_RATING_THRESHOLD}). Favorite artists count
    * directly toward artist affinity.
+   *
+   * Albums rated low (<= {@link LOW_RATING_THRESHOLD}) or dismissed push the
+   * other way: they lower the weight of their genres, down to a floor, and mark
+   * their artist as disliked unless the user also favors that artist.
    */
   private async buildTaste(userId: string): Promise<TasteProfile> {
-    const [genrePrefs, artistFavorites, albumFavorites, ratings] =
+    const [genrePrefs, artistFavorites, albumFavorites, ratings, dismissals] =
       await Promise.all([
         this.prisma.client.userGenrePreference.findMany({
           where: { userId },
@@ -244,6 +288,12 @@ export class RecoGenerationService {
           where: { userId },
           select: { albumId: true, score: true },
         }),
+        this.prisma.client.recommendation.findMany({
+          where: { userId, status: RecommendationStatus.DISMISSED },
+          select: { albumId: true },
+          orderBy: { dismissedAt: { sort: "desc", nulls: "last" } },
+          take: DISMISSALS_FOR_TASTE,
+        }),
       ]);
 
     const genreWeight = new Map<string, number>();
@@ -260,29 +310,75 @@ export class RecoGenerationService {
     const tasteAlbumIds = new Set<string>(
       albumFavorites.map((favorite) => favorite.albumId),
     );
+    // Albums that signal distaste, with how strongly. An explicit rating always
+    // speaks louder than a dismissal of the same album.
+    const aversionByAlbum = new Map<string, number>(
+      dismissals.map((row) => [row.albumId, DISMISSAL_AVERSION]),
+    );
     for (const rating of ratings) {
+      aversionByAlbum.delete(rating.albumId);
       if (rating.score >= HIGH_RATING_THRESHOLD) {
         tasteAlbumIds.add(rating.albumId);
+      } else if (rating.score <= LOW_RATING_THRESHOLD) {
+        aversionByAlbum.set(rating.albumId, LOW_RATING_AVERSION);
       }
     }
+    for (const albumId of tasteAlbumIds) {
+      aversionByAlbum.delete(albumId);
+    }
 
-    if (tasteAlbumIds.size > 0) {
-      const tasteAlbums = await this.prisma.client.album.findMany({
-        where: { id: { in: [...tasteAlbumIds] } },
+    const genreAversion = new Map<string, number>();
+    const artistAversion = new Map<string, number>();
+    const signalAlbumIds = [...tasteAlbumIds, ...aversionByAlbum.keys()];
+    if (signalAlbumIds.length > 0) {
+      const signalAlbums = await this.prisma.client.album.findMany({
+        where: { id: { in: signalAlbumIds } },
         select: {
+          id: true,
           primaryArtistId: true,
           genres: { select: { genreId: true, weight: true } },
         },
       });
-      for (const album of tasteAlbums) {
+      for (const album of signalAlbums) {
+        const aversion = aversionByAlbum.get(album.id);
+        if (aversion !== undefined) {
+          addWeight(artistAversion, album.primaryArtistId, aversion);
+          for (const albumGenre of relativeGenres(album.genres)) {
+            addWeight(
+              genreAversion,
+              albumGenre.genreId,
+              albumGenre.weight * AVERSION_GENRE_WEIGHT * aversion,
+            );
+          }
+          continue;
+        }
         artistAffinity.add(album.primaryArtistId);
-        for (const albumGenre of album.genres) {
+        for (const albumGenre of relativeGenres(album.genres)) {
           addWeight(
             genreWeight,
             albumGenre.genreId,
             albumGenre.weight * TASTE_ALBUM_GENRE_WEIGHT,
           );
         }
+      }
+    }
+
+    // Applied once every positive signal is in, so the result does not depend on
+    // the order albums are read. A genre with no positive weight is left out.
+    for (const [genreId, weight] of genreWeight) {
+      genreWeight.set(
+        genreId,
+        Math.max(
+          weight - (genreAversion.get(genreId) ?? 0),
+          weight * MIN_GENRE_WEIGHT_SHARE,
+        ),
+      );
+    }
+    for (const [artistId, aversion] of artistAversion) {
+      if (artistAffinity.has(artistId)) {
+        artistAversion.delete(artistId);
+      } else {
+        artistAversion.set(artistId, Math.min(aversion, 1));
       }
     }
 
@@ -295,7 +391,13 @@ export class RecoGenerationService {
       .slice(0, TOP_GENRES_FOR_PREFILTER)
       .map(([genreId]) => genreId);
 
-    return { genreWeight, totalGenreWeight, artistAffinity, topGenreIds };
+    return {
+      genreWeight,
+      totalGenreWeight,
+      artistAffinity,
+      artistAversion,
+      topGenreIds,
+    };
   }
 
   /**
@@ -351,27 +453,65 @@ export class RecoGenerationService {
    * popularity so the most surfaced-worthy albums are scored first, capped at
    * {@link CANDIDATE_LIMIT}. This is the "join AlbumGenre on the user's top
    * genres" prefilter from the design, expressed via Prisma's relation filter.
+   *
+   * When that pool is full, a random sample of the matches it left out is added,
+   * so an album does not need to be popular to be recommended.
    */
   private async fetchCandidates(
     topGenreIds: string[],
     excludedAlbumIds: string[],
   ): Promise<CandidateAlbum[]> {
-    return this.prisma.client.album.findMany({
+    const popular = await this.prisma.client.album.findMany({
       where: {
         genres: { some: { genreId: { in: topGenreIds } } },
         ...(excludedAlbumIds.length > 0
           ? { id: { notIn: excludedAlbumIds } }
           : {}),
       },
-      select: {
-        id: true,
-        popularityScore: true,
-        primaryArtistId: true,
-        genres: { select: { genreId: true, weight: true } },
-      },
+      select: CANDIDATE_SELECT,
       orderBy: { popularityScore: "desc" },
       take: CANDIDATE_LIMIT,
     });
+    if (popular.length < CANDIDATE_LIMIT) {
+      return popular;
+    }
+    const sample = await this.sampleBeyond(topGenreIds, [
+      ...excludedAlbumIds,
+      ...popular.map((album) => album.id),
+    ]);
+    return [
+      ...popular,
+      ...sample.map((album) => ({ ...album, explore: true })),
+    ];
+  }
+
+  /**
+   * Samples up to {@link EXPLORATION_SAMPLE_SIZE} on-taste albums outside
+   * `seenAlbumIds`. Album ids are random UUIDs, so reading them in order from a
+   * random starting point (wrapping around at the end) is a cheap sample over
+   * the primary key, with no `ORDER BY random()` over the whole match set.
+   */
+  private async sampleBeyond(
+    topGenreIds: string[],
+    seenAlbumIds: string[],
+  ): Promise<CandidateAlbum[]> {
+    const start = randomUUID();
+    const readFrom = (range: { gte: string } | { lt: string }, take: number) =>
+      this.prisma.client.album.findMany({
+        where: {
+          genres: { some: { genreId: { in: topGenreIds } } },
+          id: { notIn: seenAlbumIds, ...range },
+        },
+        select: CANDIDATE_SELECT,
+        orderBy: { id: "asc" },
+        take,
+      });
+
+    const sample = await readFrom({ gte: start }, EXPLORATION_SAMPLE_SIZE);
+    const missing = EXPLORATION_SAMPLE_SIZE - sample.length;
+    return missing > 0
+      ? [...sample, ...(await readFrom({ lt: start }, missing))]
+      : sample;
   }
 
   /** Maps the top genre ids to human-facing names for the `reason` snapshot. */
@@ -477,6 +617,21 @@ export class RecoGenerationService {
     });
     return pruned.count;
   }
+}
+
+/**
+ * Rescales an album's genre weights so its strongest genre weighs 1. The stored
+ * weights are MusicBrainz vote counts: taken as they are, a much-voted album
+ * would count many times more than a genre the user chose.
+ */
+function relativeGenres(genres: CandidateGenre[]): CandidateGenre[] {
+  const strongest = Math.max(...genres.map((genre) => genre.weight), 0);
+  return strongest > 0
+    ? genres.map(({ genreId, weight }) => ({
+        genreId,
+        weight: weight / strongest,
+      }))
+    : [];
 }
 
 /** Adds `delta` to the running weight for `key` in `map` (0 when absent). */
