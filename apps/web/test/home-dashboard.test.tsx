@@ -96,12 +96,14 @@ function mockFetch(
     feed?: { items: unknown[]; nextCursor: string | null };
     recommendations?: unknown[];
     activity?: { items: unknown[]; nextCursor: string | null };
+    wantToListen?: unknown[];
   } = {},
 ) {
   const popular = overrides.popular ?? [POPULAR_ALBUM];
   const feed = overrides.feed ?? { items: [FEED_ITEM], nextCursor: null };
   const recommendations = overrides.recommendations ?? [];
   const activity = overrides.activity ?? { items: [], nextCursor: null };
+  const wantToListen = overrides.wantToListen ?? [];
 
   return vi
     .spyOn(globalThis, "fetch")
@@ -111,6 +113,9 @@ function mockFetch(
         return Promise.resolve(
           jsonResponse({ userId: "user-1", username: "mati" }),
         );
+      }
+      if (url.includes("/users/mati/want-to-listen")) {
+        return Promise.resolve(jsonResponse(wantToListen));
       }
       if (url.includes("/search/popular")) {
         return Promise.resolve(jsonResponse(popular));
@@ -194,6 +199,40 @@ describe("HomePage", () => {
     expect(
       screen.getAllByTestId("friends-preview-cover-placeholder"),
     ).toHaveLength(3);
+  });
+
+  it("shows the viewer's listening queue with a link to the full backlog", async () => {
+    mockFetch({
+      wantToListen: [
+        {
+          id: "w1",
+          albumId: "album-q",
+          createdAt: "2026-12-01T00:00:00.000Z",
+          album: {
+            id: "album-q",
+            title: "Queued Album",
+            coverUrl: null,
+            primaryArtistName: "Queued Artist",
+          },
+        },
+      ],
+    });
+
+    await renderPage();
+
+    const queue = screen.getByRole("region", { name: "Your queue" });
+    expect(queue.textContent).toContain("Queued Album");
+    expect(
+      screen.getByRole("link", { name: /see all/i }).getAttribute("href"),
+    ).toBe("/u/mati");
+  });
+
+  it("leaves the listening queue out when nothing is saved", async () => {
+    mockFetch();
+
+    await renderPage();
+
+    expect(screen.queryByRole("region", { name: "Your queue" })).toBeNull();
   });
 
   it("runs the onboarding gate and bounces a half-onboarded viewer", async () => {

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { Bookmark, Check, X } from "lucide-react";
-import { buttonVariants, cn, RatingScale } from "@coda/ui";
+import { buttonVariants, cn } from "@coda/ui";
 import { markListened, rateAlbum } from "../../lib/albums";
 import { markWantToListen, unmarkWantToListen } from "../../lib/want-to-listen";
 import {
@@ -14,6 +14,7 @@ import {
   type RecommendationsResult,
   type RecommendationsStatus,
 } from "../../lib/recommendations";
+import { RateAfterListen } from "./rate-after-listen";
 
 interface RecommendationsProps {
   /** The server-fetched recommendations (strongest first), or a load error. */
@@ -370,24 +371,11 @@ export function Recommendations({ result }: RecommendationsProps) {
                 </div>
               </Link>
               {ratingIds.has(item.id) ? (
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="opacity-70">Logged. Rate it?</span>
-                  <RatingScale
-                    value={null}
-                    variant="personal"
-                    interactive
-                    disabled={pending}
-                    onChange={(score) => void handleRate(item, score)}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => finishListened(item.id)}
-                    disabled={pending}
-                    className={SECONDARY_ACTION}
-                  >
-                    Skip
-                  </button>
-                </div>
+                <RateAfterListen
+                  pending={pending}
+                  onRate={(score) => void handleRate(item, score)}
+                  onSkip={() => finishListened(item.id)}
+                />
               ) : (
                 <div className="flex flex-wrap items-center gap-1">
                   <button
