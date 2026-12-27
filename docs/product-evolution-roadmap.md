@@ -41,7 +41,7 @@ Scope:
 Phase status:
 
 - [x] Phase 0 — Explore (audit) — findings below
-- [ ] Phase 1 — Design (proposal delivered 2026-12-26; awaiting approval)
+- [x] Phase 1 — Design (approved 2026-12-26: "Sigamos")
 
 Phase 0 findings (2026-12-26):
 
@@ -51,9 +51,13 @@ Phase 0 findings (2026-12-26):
 - Artist names are never links. 8 surfaces nest the name inside the album link and need restructuring.
 - Middleware does not protect `/artists`, so it is public by default. `GET /albums/:id` (`@Public` + `OptionalClerkGuard`) is the pattern for public + viewer data. The sitemap needs artists on both API and web.
 - Spotify ingestion takes artist name and image from simplified objects, so `imageUrl` may be mostly null. There is a shared "Unknown Artist" row to exclude.
-- [ ] Phase 2 — Implement
-- [ ] Phase 3 — Verify
-- [ ] Phase 4 — Document
+- [x] Phase 2 — Implement (T1–T7, see `odd/tasks/artist-exploration.md`)
+- [x] Phase 3 — Verify (tests, lint, typecheck, build, browser pass at 390/768/1440 signed in)
+- [x] Phase 4 — Document (this file + feature doc)
+
+Delivered: `GET /artists/:id`, `GET /artists/:id/albums` (sort/filter/cursor; personal filters need a session; `Cache-Control: private, no-store`), the public `/artists/[id]` page (metadata, OG, canonical, 404), the interactive discography with Save/Listened/rate (view kept in the URL), artist links across the app via `ArtistLink`, and artist pages in the sitemap.
+
+Pending / limitations: Meilisearch reindex so search album hits carry `primaryArtistId`; no album type (album/EP/single) or collaborations in the data model; popularity and artist images are empty with the current Spotify ingestion (simplified objects); browser pass of the anonymous view and reviews/top-rated with real data; offset pagination is fine for hundreds of albums, not thousands.
 
 ## Sprint 3 — Recommendations V2 (future, do not implement)
 
@@ -68,4 +72,4 @@ Sprint 2 must make this easier (e.g. reusable artist/album aggregates) without b
 ## Product decisions log
 
 - 2026-12-26 — Sprint 1 decisions: see above.
-- Sprint 2 — pending (see Phase 1 proposal).
+- 2026-12-26 — Sprint 2: hide the popularity sort without data; top rated needs >= 3 ratings; followed users' reviews first (viewer block), then community by likes; URL by id; no-image fallback = 4-cover mosaic; Unknown Artist → 404; artist sitemap cap 1,000 (list cap 9k → 8k).

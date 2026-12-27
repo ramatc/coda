@@ -23,8 +23,11 @@ import { RateAfterListen } from "../../home/rate-after-listen";
 interface ArtistDiscographyProps {
   artistId: string;
   signedIn: boolean;
-  /** First page (newest, all), fetched by the server so it is in the HTML. */
+  /** First page for the initial view, fetched by the server so it is in the HTML. */
   initialPage: ArtistAlbumsPage;
+  /** Initial view, read from `?sort=&filter=` so Back restores it. */
+  initialSort?: ArtistAlbumSort;
+  initialFilter?: ArtistAlbumFilter;
 }
 
 const SORTS: { value: ArtistAlbumSort; label: string }[] = [
@@ -67,11 +70,13 @@ export function ArtistDiscography({
   artistId,
   signedIn,
   initialPage,
+  initialSort = "newest",
+  initialFilter = "all",
 }: ArtistDiscographyProps) {
   const { getToken } = useAuth();
   const router = useRouter();
-  const [sort, setSort] = useState<ArtistAlbumSort>("newest");
-  const [filter, setFilter] = useState<ArtistAlbumFilter>("all");
+  const [sort, setSort] = useState<ArtistAlbumSort>(initialSort);
+  const [filter, setFilter] = useState<ArtistAlbumFilter>(initialFilter);
   const [items, setItems] = useState(initialPage.items);
   const [nextCursor, setNextCursor] = useState(initialPage.nextCursor);
   const [total, setTotal] = useState(initialPage.total);
@@ -121,6 +126,17 @@ export function ArtistDiscography({
   ) {
     setSort(nextSort);
     setFilter(nextFilter);
+    // Keep the view in the URL (replace, not push) so Back from an album
+    // returns to the same sort and filter.
+    const params = new URLSearchParams();
+    if (nextSort !== "newest") params.set("sort", nextSort);
+    if (nextFilter !== "all") params.set("filter", nextFilter);
+    const query = params.toString();
+    try {
+      router.replace(query ? `?${query}` : "?", { scroll: false });
+    } catch (err) {
+      console.error("ArtistDiscography: router.replace() threw", err);
+    }
     void load(nextSort, nextFilter, null);
   }
 

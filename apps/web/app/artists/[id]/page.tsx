@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@clerk/nextjs/server";
-import type { ArtistDetail } from "@coda/types";
+import {
+  artistAlbumFilterSchema,
+  artistAlbumSortSchema,
+  type ArtistDetail,
+} from "@coda/types";
 import {
   ARTIST_NOT_FOUND,
   fetchArtistAlbums,
@@ -16,10 +20,19 @@ import { SignInPrompt } from "../../_shell/sign-in-prompt";
 import { ArtistView } from "./artist-view";
 import { ArtistDiscography } from "./artist-discography";
 
-const FIRST_PAGE = { sort: "newest", filter: "all" } as const;
-
 interface ArtistPageProps {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}
+
+/** The discography view from `?sort=&filter=`; personal filters need a session. */
+async function readView(props: ArtistPageProps, signedIn: boolean) {
+  const query = (await props.searchParams) ?? {};
+  const sort = artistAlbumSortSchema.catch("newest").parse(query.sort);
+  const filter = signedIn
+    ? artistAlbumFilterSchema.catch("all").parse(query.filter)
+    : "all";
+  return { sort, filter };
 }
 
 /** One-sentence search snippet built only from catalog data. */
@@ -72,8 +85,8 @@ export async function generateMetadata({
  * viewer's token, render inside {@link AppShell}. Anonymous → no gate, no
  * shell, a sign-in prompt that returns here. Unknown artist → 404.
  */
-export default async function ArtistPage({ params }: ArtistPageProps) {
-  const { id } = await params;
+export default async function ArtistPage(props: ArtistPageProps) {
+  const { id } = await props.params;
   const { getToken } = await auth();
   const token = await getToken();
   const artistPath = `/artists/${id}`;
@@ -81,7 +94,8 @@ export default async function ArtistPage({ params }: ArtistPageProps) {
   if (token === null) {
     const artist = await fetchArtistDetail(null, id);
     if (artist === ARTIST_NOT_FOUND) notFound();
-    const albums = await fetchArtistAlbums(null, artist.id, FIRST_PAGE);
+    const view = await readView(props, false);
+    const albums = await fetchArtistAlbums(null, artist.id, view);
     return (
       <ArtistView
         artist={artist}
@@ -96,6 +110,7 @@ export default async function ArtistPage({ params }: ArtistPageProps) {
           artistId={artist.id}
           signedIn={false}
           initialPage={albums}
+          initialSort={view.sort}
         />
       </ArtistView>
     );
@@ -107,13 +122,20 @@ export default async function ArtistPage({ params }: ArtistPageProps) {
 
   const artist = await fetchArtistDetail(token, id);
   if (artist === ARTIST_NOT_FOUND) notFound();
-  const albums = await fetchArtistAlbums(token, artist.id, FIRST_PAGE);
+  const view = await readView(props, true);
+  const albums = await fetchArtistAlbums(token, artist.id, view);
 
   // Called as a plain async function rather than JSX: see `app/home/page.tsx`.
   return await AppShell({
     children: (
       <ArtistView artist={artist}>
-        <ArtistDiscography artistId={artist.id} signedIn initialPage={albums} />
+        <ArtistDiscography
+          artistId={artist.id}
+          signedIn
+          initialPage={albums}
+          initialSort={view.sort}
+          initialFilter={view.filter}
+        />
       </ArtistView>
     ),
   });

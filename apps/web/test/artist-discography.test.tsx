@@ -16,11 +16,12 @@ const unmarkWantToListen = vi.fn();
 const markListened = vi.fn();
 const rateAlbum = vi.fn();
 const refresh = vi.fn();
+const replace = vi.fn();
 
 vi.mock("@clerk/nextjs", () => ({
   useAuth: () => ({ getToken: () => Promise.resolve("tok") }),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, replace }) }));
 vi.mock("../lib/artists", () => ({
   fetchArtistAlbums: (...a: unknown[]) => fetchArtistAlbums(...a),
 }));
@@ -70,6 +71,7 @@ beforeEach(() => {
     markListened,
     rateAlbum,
     refresh,
+    replace,
   ]) {
     m.mockReset();
   }
@@ -300,5 +302,38 @@ describe("ArtistDiscography", () => {
       within(card).getByLabelText("Your rating: 9 out of 10"),
     ).toBeTruthy();
     expect(within(card).queryByRole("button")).toBeNull();
+  });
+
+  it("keeps the view in the URL so Back restores it", async () => {
+    fetchArtistAlbums.mockResolvedValue(page([album(2, fresh)]));
+    render(
+      <ArtistDiscography
+        artistId={ARTIST_ID}
+        signedIn
+        initialPage={page([album(1, fresh)])}
+        initialSort="oldest"
+        initialFilter="unheard"
+      />,
+    );
+    expect((screen.getByLabelText("Sort") as HTMLSelectElement).value).toBe(
+      "oldest",
+    );
+    expect(
+      screen
+        .getByRole("button", { name: "Unheard" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    await waitFor(() =>
+      expect(replace).toHaveBeenLastCalledWith("?sort=oldest", {
+        scroll: false,
+      }),
+    );
+    fireEvent.change(screen.getByLabelText("Sort"), {
+      target: { value: "newest" },
+    });
+    await waitFor(() =>
+      expect(replace).toHaveBeenLastCalledWith("?", { scroll: false }),
+    );
   });
 });

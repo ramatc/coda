@@ -188,4 +188,31 @@ describe("ArtistPage", () => {
       await generateMetadata({ params: Promise.resolve({ id: ARTIST_ID }) }),
     ).toEqual({});
   });
+
+  it("reads the discography view from the URL for a signed-in viewer", async () => {
+    const fetchMock = mockFetch();
+    render(
+      await ArtistPage({
+        params: Promise.resolve({ id: ARTIST_ID }),
+        searchParams: Promise.resolve({ sort: "oldest", filter: "unheard" }),
+      }),
+    );
+    expect(String(fetchMock.mock.calls[1]![0])).toMatch(
+      /\/albums\?sort=oldest&filter=unheard$/,
+    );
+  });
+
+  it("ignores personal filters and invalid values for anonymous visitors", async () => {
+    token = null;
+    const fetchMock = mockFetch();
+    render(
+      await ArtistPage({
+        params: Promise.resolve({ id: ARTIST_ID }),
+        searchParams: Promise.resolve({ sort: "loudest", filter: "saved" }),
+      }),
+    );
+    expect(String(fetchMock.mock.calls[1]![0])).toMatch(
+      /\/albums\?sort=newest&filter=all$/,
+    );
+  });
 });
