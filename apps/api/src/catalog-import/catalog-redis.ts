@@ -3,8 +3,10 @@ import { DEFAULT_REDIS_URL } from "./catalog-import.constants.js";
 
 /**
  * Bounded-retry connection count for a BullMQ Queue/producer (see
- * {@link createBullProducerConnection}). Finite so a Redis outage during
- * `queue.add()`/`addBulk()` fails the request instead of hanging it forever.
+ * {@link createBullProducerConnection}). Finite so a command already sent when
+ * Redis goes away fails instead of retrying forever. It does NOT bound the wait
+ * for the first connection: see
+ * {@link import("./enqueue-deadline.js").withEnqueueDeadline}.
  */
 const PRODUCER_MAX_RETRIES_PER_REQUEST = 5;
 
