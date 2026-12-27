@@ -95,8 +95,9 @@ export class TrackingService {
    * burst of writes into a single regeneration (see `RecoQueue`). Non-fatal: a
    * Redis/queue hiccup must never fail the tracking write itself — the nightly
    * refresh and the synchronous cold-read fallback still keep recommendations
-   * current. Only positive-signal writes trigger here; deletes rely on the
-   * nightly/cold-read regeneration to drop a now-tracked album from candidates.
+   * current. Deletes (listen, rating) trigger too, so an album they free up can
+   * be re-admitted; hiding a just-tracked album is NOT this trigger's job: the
+   * read path excludes it immediately (`RecommendationsService.readActive`).
    */
   private async enqueueRecoGeneration(userId: string): Promise<void> {
     try {

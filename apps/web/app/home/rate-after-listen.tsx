@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { buttonVariants, RatingScale } from "@coda/ui";
 
 interface RateAfterListenProps {
@@ -19,8 +20,22 @@ export function RateAfterListen({
   onRate,
   onSkip,
 }: RateAfterListenProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // The Listened button this prompt replaces is gone, which would drop focus
+  // to <body>: move it to the scale's focusable step so keyboard users stay
+  // on the card and can rate (or Tab to Skip) right away.
+  useEffect(() => {
+    containerRef.current
+      ?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]')
+      ?.focus();
+  }, []);
+
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm">
+    <div
+      ref={containerRef}
+      className="flex flex-wrap items-center gap-2 text-sm"
+    >
       <span className="opacity-70">Logged. Rate it?</span>
       <RatingScale
         value={null}

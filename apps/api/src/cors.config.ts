@@ -37,7 +37,7 @@ export function buildCorsOptions(config: ConfigService): CorsConfig {
   }
   return {
     origin: appUrl ?? false,
-    methods: ["GET", "POST", "PATCH", "DELETE"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     allowedHeaders: ["Content-Type", "Authorization"],
   };
 }

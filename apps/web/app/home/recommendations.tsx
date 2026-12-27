@@ -121,8 +121,13 @@ export function Recommendations({ result }: RecommendationsProps) {
   // overlap, so one scalar would re-enable a card whose request is still in
   // flight and let the user fire a second concurrent action on it.
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
-  // Cards that just logged a listen and now offer an optional rating.
-  const [ratingIds, setRatingIds] = useState<Set<string>>(new Set());
+  // Cards that just logged a listen and now offer an optional rating. The
+  // whole item is kept, not just its id: the listen makes the server exclude
+  // the album, so a refresh triggered by ANOTHER card would otherwise drop the
+  // card, and its prompt, before the user had the chance to rate.
+  const [prompts, setPrompts] = useState<Map<string, Recommendation>>(
+    new Map(),
+  );
   const [saved, setSaved] = useState<SavedNotice | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -138,28 +143,43 @@ export function Recommendations({ result }: RecommendationsProps) {
   // (new `result`), which is fine: the API keeps one per user, album and day.
   useEffect(() => {
     if (items.length === 0) return;
-    void getToken().then((token) =>
-      trackEvents(
-        token,
-        items.map((item) => ({
-          type: "recommendation_impression",
-          albumId: item.album.id,
-          recommendationId: item.id,
-        })),
-      ),
-    );
+    void getToken()
+      .then((token) =>
+        trackEvents(
+          token,
+          items.map((item) => ({
+            type: "recommendation_impression",
+            albumId: item.album.id,
+            recommendationId: item.id,
+          })),
+        ),
+      )
+      .catch(() => {
+        // A token failure must not surface: analytics is best-effort.
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per server result
   }, [result]);
 
   /** Fire-and-forget analytics for one card; never awaited by the action. */
   function track(type: ProductEventType, item: Recommendation): void {
-    void getToken().then((token) =>
-      trackEvents(token, [
-        { type, albumId: item.album.id, recommendationId: item.id },
-      ]),
-    );
+    void getToken()
+      .then((token) =>
+        trackEvents(token, [
+          { type, albumId: item.album.id, recommendationId: item.id },
+        ]),
+      )
+      .catch(() => {
+        // A token failure must not surface: analytics is best-effort.
+      });
   }
-  const visible = items.filter((item) => !hiddenIds.has(item.id));
+
+  const fromServer = items.filter((item) => !hiddenIds.has(item.id));
+  const visible = [
+    ...fromServer,
+    ...[...prompts.values()].filter(
+      (kept) => !fromServer.some((item) => item.id === kept.id),
+    ),
+  ];
 
   /**
    * Re-syncs the server page after a successful write. A throwing refresh must
@@ -258,14 +278,18 @@ export function Recommendations({ result }: RecommendationsProps) {
       "Could not mark this album as listened.",
     );
     if (ok) {
-      setRatingIds((prev) => addTo(prev, item.id));
+      setPrompts((prev) => new Map(prev).set(item.id, item));
       track("recommendation_listened", item);
     }
   }
 
   /** Closes the rating prompt; the listen is already recorded either way. */
   function finishListened(id: string): void {
-    setRatingIds((prev) => removeFrom(prev, id));
+    setPrompts((prev) => {
+      const next = new Map(prev);
+      next.delete(id);
+      return next;
+    });
     setHiddenIds((prev) => addTo(prev, id));
     refresh();
   }
@@ -286,9 +310,11 @@ export function Recommendations({ result }: RecommendationsProps) {
   }
 
   const notice = saved ? (
+    // Fixed overlay, not in the page flow: when it closes on its own the cards
+    // must not jump up under the pointer (that caused misclicks).
     <div
       role="status"
-      className="flex items-center gap-3 rounded-panel border border-border-subtle bg-surface-2 px-3 py-2 text-sm"
+      className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-panel border border-border-subtle bg-surface-2 px-3 py-2 text-sm shadow-lg"
     >
       <span>Saved to your queue</span>
       <span aria-hidden="true">·</span>
@@ -402,7 +428,7 @@ export function Recommendations({ result }: RecommendationsProps) {
                   </span>
                 </div>
               </Link>
-              {ratingIds.has(item.id) ? (
+              {prompts.has(item.id) ? (
                 <RateAfterListen
                   pending={pending}
                   onRate={(score) => void handleRate(item, score)}

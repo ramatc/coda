@@ -153,6 +153,19 @@ describe("ListeningQueue", () => {
     await waitFor(() => expect(screen.queryByText("Album 1")).toBeNull());
   });
 
+  it("keeps the rating prompt open when a refresh drops the just-listened album", async () => {
+    const { rerender } = render(
+      <ListeningQueue entries={[entry(1), entry(2)]} seeAllHref="/u/a" />,
+    );
+    fireEvent.click(screen.getByLabelText("Mark Album 1 as listened"));
+    await screen.findByText("Logged. Rate it?");
+
+    rerender(<ListeningQueue entries={[entry(2)]} seeAllHref="/u/a" />);
+
+    expect(screen.getByText("Album 1")).toBeDefined();
+    expect(screen.getByText("Logged. Rate it?")).toBeDefined();
+  });
+
   it("lets the user skip the rating after logging a listen", async () => {
     render(<ListeningQueue entries={[entry(1)]} seeAllHref="/u/a" />);
 

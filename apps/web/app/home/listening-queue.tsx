@@ -38,12 +38,23 @@ export function ListeningQueue({ entries, seeAllHref }: ListeningQueueProps) {
   const router = useRouter();
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
-  const [ratingIds, setRatingIds] = useState<Set<string>>(new Set());
+  // Entries that just logged a listen and now offer an optional rating. Kept
+  // whole: the listen auto-resolves the entry server-side, so a refresh from
+  // another action would otherwise drop it before the user could rate.
+  const [prompts, setPrompts] = useState<Map<string, WantToListenEntry>>(
+    new Map(),
+  );
   const [error, setError] = useState<string | null>(null);
 
-  const visible = entries
+  const fromServer = entries
     .filter((entry) => !hiddenIds.has(entry.id))
     .slice(0, LISTENING_QUEUE_COUNT);
+  const visible = [
+    ...fromServer,
+    ...[...prompts.values()].filter(
+      (kept) => !fromServer.some((entry) => entry.id === kept.id),
+    ),
+  ];
   if (visible.length === 0) {
     return null;
   }
@@ -94,11 +105,15 @@ export function ListeningQueue({ entries, seeAllHref }: ListeningQueueProps) {
       "Could not remove this album from your want-to-listen list.",
     );
     if (ok) {
-      void getToken().then((token) =>
-        trackEvents(token, [
-          { type: "listening_queue_removed", albumId: entry.albumId },
-        ]),
-      );
+      void getToken()
+        .then((token) =>
+          trackEvents(token, [
+            { type: "listening_queue_removed", albumId: entry.albumId },
+          ]),
+        )
+        .catch(() => {
+          // A token failure must not surface: analytics is best-effort.
+        });
       refresh();
     } else {
       toggle(setHiddenIds, entry.id, false);
@@ -111,12 +126,16 @@ export function ListeningQueue({ entries, seeAllHref }: ListeningQueueProps) {
       (token) => markListened(token, entry.albumId),
       "Could not mark this album as listened.",
     );
-    if (ok) toggle(setRatingIds, entry.id, true);
+    if (ok) setPrompts((prev) => new Map(prev).set(entry.id, entry));
   }
 
   /** The listen auto-resolves the entry server-side, so it leaves the queue. */
   function finishListened(id: string): void {
-    toggle(setRatingIds, id, false);
+    setPrompts((prev) => {
+      const next = new Map(prev);
+      next.delete(id);
+      return next;
+    });
     toggle(setHiddenIds, id, true);
     refresh();
   }
@@ -187,7 +206,7 @@ export function ListeningQueue({ entries, seeAllHref }: ListeningQueueProps) {
                   {album.primaryArtistName}
                 </span>
               </Link>
-              {ratingIds.has(entry.id) ? (
+              {prompts.has(entry.id) ? (
                 <RateAfterListen
                   pending={pending}
                   onRate={(score) => void handleRate(entry, score)}
