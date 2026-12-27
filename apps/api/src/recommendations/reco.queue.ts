@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { Queue } from "bullmq";
 import type { Redis } from "ioredis";
 import { createBullProducerConnection } from "../catalog-import/catalog-redis.js";
+import { withEnqueueDeadline } from "../catalog-import/enqueue-deadline.js";
 import {
   RECO_DEBOUNCE_MS,
   RECO_GENERATION_JOB_NAME,
@@ -57,7 +58,7 @@ export class RecoQueue implements OnModuleDestroy {
    * with any pending debounced job for the same user.
    */
   async enqueueGeneration(userId: string): Promise<void> {
-    await this.enqueue(userId);
+    await withEnqueueDeadline(this.enqueue(userId));
   }
 
   /**
@@ -69,7 +70,7 @@ export class RecoQueue implements OnModuleDestroy {
    * timer state is kept here.
    */
   async enqueueDebouncedGeneration(userId: string): Promise<void> {
-    await this.enqueue(userId, RECO_DEBOUNCE_MS);
+    await withEnqueueDeadline(this.enqueue(userId, RECO_DEBOUNCE_MS));
   }
 
   /**

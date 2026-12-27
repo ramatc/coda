@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { Queue } from "bullmq";
 import type { Redis } from "ioredis";
 import { createBullProducerConnection } from "../catalog-import/catalog-redis.js";
+import { withEnqueueDeadline } from "../catalog-import/enqueue-deadline.js";
 import {
   NOTIFICATION_EMAIL_JOB_NAME,
   NOTIFICATION_EMAIL_JOB_OPTIONS,
@@ -38,13 +39,15 @@ export class NotificationEmailQueue implements OnModuleDestroy {
   constructor(private readonly config: ConfigService) {}
 
   async enqueue(notificationId: string): Promise<void> {
-    await this.getQueue().add(
-      NOTIFICATION_EMAIL_JOB_NAME,
-      { notificationId },
-      {
-        ...NOTIFICATION_EMAIL_JOB_OPTIONS,
-        jobId: notificationEmailJobId(notificationId),
-      },
+    await withEnqueueDeadline(
+      this.getQueue().add(
+        NOTIFICATION_EMAIL_JOB_NAME,
+        { notificationId },
+        {
+          ...NOTIFICATION_EMAIL_JOB_OPTIONS,
+          jobId: notificationEmailJobId(notificationId),
+        },
+      ),
     );
   }
 

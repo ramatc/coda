@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { Queue } from "bullmq";
 import type { Redis } from "ioredis";
 import { createBullProducerConnection } from "./catalog-redis.js";
+import { withEnqueueDeadline } from "./enqueue-deadline.js";
 import { SpotifyCheckpointStore } from "./spotify-checkpoint.store.js";
 import {
   ALBUM_JOB_NAME,
@@ -75,7 +76,7 @@ export class CatalogQueue implements OnModuleDestroy {
    */
   async enqueueSeed(limit: number): Promise<{ offset: number }> {
     const offset = (await this.checkpointStore.get()) ?? 0;
-    await this.enqueuePage(offset, limit);
+    await withEnqueueDeadline(this.enqueuePage(offset, limit));
     this.logger.log(`Enqueued Spotify seed starting at offset ${offset}`);
     return { offset };
   }
