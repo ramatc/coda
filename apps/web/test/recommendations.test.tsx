@@ -354,7 +354,7 @@ describe("Recommendations island", () => {
     expect(screen.getByText("OK Computer")).toBeDefined();
     expect(screen.getByText("Blue Train")).toBeDefined();
     // Artist-match reason vs genre-only reason.
-    expect(screen.getByText("Because you follow this artist")).toBeDefined();
+    expect(screen.getByText("Because you like this artist")).toBeDefined();
     expect(screen.getByText("Because you like Jazz")).toBeDefined();
 
     const links = screen.getAllByRole("link");

@@ -86,7 +86,7 @@ const EMPTY_STATES: Record<
 /** Human-facing "why" line for a recommendation, orphan-safe for a null reason. */
 function reasonLabel(recommendation: Recommendation): string {
   if (recommendation.reason.matchedArtist) {
-    return "Because you follow this artist";
+    return "Because you like this artist";
   }
   if (recommendation.reason.topGenre) {
     return `Because you like ${recommendation.reason.topGenre}`;
