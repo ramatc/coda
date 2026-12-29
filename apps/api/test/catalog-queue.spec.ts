@@ -40,6 +40,8 @@ interface FakeAddedJob {
 
 class FakeQueue {
   added: FakeAddedJob[] = [];
+  /** jobIds `getJob` reports as having exhausted their retries. */
+  failedJobIds = new Set<string>();
 
   constructor(private readonly name: string) {
     registry.set(name, this);
@@ -57,6 +59,19 @@ class FakeQueue {
     }
     this.added.push({ name, data, opts });
     return { id: opts.jobId };
+  }
+
+  async getJob(jobId: string) {
+    if (!this.added.some((job) => job.opts.jobId === jobId)) {
+      return undefined;
+    }
+    return {
+      isFailed: async () => this.failedJobIds.has(jobId),
+      remove: async () => {
+        this.added = this.added.filter((job) => job.opts.jobId !== jobId);
+        this.failedJobIds.delete(jobId);
+      },
+    };
   }
 
   async addBulk(
@@ -201,6 +216,26 @@ describe("CatalogQueue", () => {
     expect(job.opts.removeOnComplete).not.toEqual(
       CATALOG_JOB_OPTIONS.removeOnComplete,
     );
+  });
+
+  it("replaces an enrichment job that exhausted its retries", async () => {
+    await queue.enqueueEnrichment("alb-1");
+    const enrichQueue = bullmq.__queueRegistry.get(CATALOG_ENRICH_QUEUE)!;
+    const failed = enrichQueue.added[0];
+    enrichQueue.failedJobIds.add(enrichJobId("alb-1"));
+
+    await queue.enqueueEnrichment("alb-1");
+
+    expect(enrichQueue.added).toHaveLength(1);
+    expect(enrichQueue.added[0]).not.toBe(failed);
+    expect(enrichQueue.failedJobIds.size).toBe(0);
+  });
+
+  it("retries enrichment enough to outlast a busy MusicBrainz", async () => {
+    const { attempts, backoff } = CATALOG_ENRICH_JOB_OPTIONS;
+    // About one request in five gets through while MusicBrainz is busy.
+    expect(0.8 ** attempts!).toBeLessThan(0.01);
+    expect(backoff).toEqual({ type: "fixed", delay: 60_000 });
   });
 
   it("dedupes re-enqueuing enrichment for the same album (deterministic jobId no-op)", async () => {

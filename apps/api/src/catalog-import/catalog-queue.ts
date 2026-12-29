@@ -52,7 +52,8 @@ export interface EnrichJobData {
  * concurrent runs and no automatic revival of permanently-failed jobs — this
  * assumes a single operator triggers an import at a time, and treats a
  * BullMQ job that exhausts its retries as something an operator inspects/
- * retries manually (e.g. via Bull Board or `queue.getJob(id).retry()`).
+ * retries manually (e.g. via Bull Board or `queue.getJob(id).retry()`; for
+ * enrichment, `pnpm --filter @coda/api retry:enrichment`).
  */
 @Injectable()
 export class CatalogQueue implements OnModuleDestroy {
@@ -127,12 +128,21 @@ export class CatalogQueue implements OnModuleDestroy {
    * {@link CATALOG_JOB_OPTIONS}) — its wider `removeOnComplete` keeps this
    * deterministic job id dedupe-able for far longer, appropriate for a job that
    * costs a scarce, rate-limited MusicBrainz call (judgment-day issue #4).
+   *
+   * A job that exhausted its retries is replaced: BullMQ treats an existing id in
+   * any state as a duplicate, so it would block this album forever.
    */
   async enqueueEnrichment(spotifyId: string): Promise<void> {
-    await this.getEnrichQueue().add(
+    const queue = this.getEnrichQueue();
+    const jobId = enrichJobId(spotifyId);
+    const existing = await queue.getJob(jobId);
+    if (existing && (await existing.isFailed())) {
+      await existing.remove();
+    }
+    await queue.add(
       ENRICH_JOB_NAME,
       { spotifyId },
-      { ...CATALOG_ENRICH_JOB_OPTIONS, jobId: enrichJobId(spotifyId) },
+      { ...CATALOG_ENRICH_JOB_OPTIONS, jobId },
     );
   }
 
