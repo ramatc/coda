@@ -6,11 +6,11 @@ Guiding question: "What album did I listen to thanks to Coda that I would probab
 
 Product goals: record musical history, build a musical identity, discover unlikely albums, share opinions, find people with similar taste, turn recommendations into real listens. Keep Coda's visual identity, Brand Kit and existing components.
 
-| Sprint | Name                   | Status                                                           |
-| ------ | ---------------------- | ---------------------------------------------------------------- |
-| 1      | Discovery to Listening | Done (PRs #92–#96 merged)                                        |
-| 2      | Artist Exploration     | Done (PR #97 merged)                                             |
-| 3      | Recommendations V2     | In progress — block 1 (diversity, exploration, negative signals) |
+| Sprint | Name                   | Status                                                                                       |
+| ------ | ---------------------- | -------------------------------------------------------------------------------------------- |
+| 1      | Discovery to Listening | Done (PRs #92–#96 merged)                                                                    |
+| 2      | Artist Exploration     | Done (PR #97 merged)                                                                         |
+| 3      | Recommendations V2     | In progress — block 1 (diversity, exploration, negative signals), block 2 (From Your Circle) |
 
 ## Sprint 1 — Discovery to Listening (done)
 
@@ -61,7 +61,7 @@ Pending / limitations: Meilisearch reindex so search album hits carry `primaryAr
 
 ## Sprint 3 — Recommendations V2 (current)
 
-Source of truth: `odd/tasks/recommendations-v2.md`. Block 1: at most two albums per artist in each ten, ~20% exploration picks once the catalog outgrows the popular pool, and low ratings / dismissals lowering their genres and artist. Later blocks need user activity: From Your Circle, Similar Tastes, offline metrics.
+Source of truth: `odd/tasks/recommendations-v2.md`. Block 1: at most two albums per artist in each ten, ~20% exploration picks once the catalog outgrows the popular pool, and low ratings / dismissals lowering their genres and artist. Block 2: From Your Circle, albums rated 8 or more by people the viewer follows. Similar Tastes and offline metrics wait for real user activity.
 
 Audit current algorithm; reduce popularity bias; diversify candidate sources; negative signals (low ratings, dismissals); followed users' ratings; taste affinity between users; better explanations; good cold start; offline metrics; privacy and performance.
 

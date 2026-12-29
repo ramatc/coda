@@ -5,6 +5,7 @@ import {
   fetchOnboardingStatus,
   resolveOnboardingRedirect,
 } from "../../lib/onboarding";
+import { fetchCircle } from "../../lib/circle";
 import { fetchRecommendations } from "../../lib/recommendations";
 import { fetchViewerProfile } from "../../lib/lists";
 import { fetchWantToListen } from "../../lib/want-to-listen";
@@ -17,6 +18,7 @@ import {
 import { Recommendations } from "./recommendations";
 import { ListeningQueue } from "./listening-queue";
 import { PopularRow } from "./popular-row";
+import { CircleRow } from "./circle-row";
 import { FriendsPreview } from "./friends-preview";
 import { RightSidebar } from "./right-sidebar";
 import { AppShell } from "../_shell/app-shell";
@@ -44,6 +46,8 @@ const RECENTLY_LOGGED_COUNT = 3;
  *    a small preview, linking out to the full `/feed` for the rest.
  *  - "For your ears" is the {@link Recommendations} island (Save / Listened /
  *    Not for me on each card).
+ *  - "From your circle" ({@link CircleRow}) shows albums the people the viewer
+ *    follows rated highly; hidden when empty.
  *  - "Your queue" ({@link ListeningQueue}) reuses the public
  *    `GET /users/:username/want-to-listen` (already auto-resolved) for the
  *    viewer, capped to a short strip; hidden when empty.
@@ -69,14 +73,21 @@ export default async function HomePage() {
     redirect(redirectTo);
   }
 
-  const [popularAlbums, feedPage, recommendations, activityPage, profile] =
-    await Promise.all([
-      fetchPopularAlbums(token),
-      fetchFeed(token),
-      fetchRecommendations(token),
-      fetchActivity(token),
-      fetchViewerProfile(token),
-    ]);
+  const [
+    popularAlbums,
+    feedPage,
+    recommendations,
+    circle,
+    activityPage,
+    profile,
+  ] = await Promise.all([
+    fetchPopularAlbums(token),
+    fetchFeed(token),
+    fetchRecommendations(token),
+    fetchCircle(token),
+    fetchActivity(token),
+    fetchViewerProfile(token),
+  ]);
   // The queue is keyed by username, so it waits on the profile. Both helpers
   // fail safe (null / []), and an empty queue renders nothing, so a failure
   // here only drops the strip — never the page.
@@ -132,6 +143,8 @@ export default async function HomePage() {
             </h2>
             <Recommendations result={recommendations} />
           </section>
+
+          <CircleRow items={circle} />
 
           {profile ? (
             <ListeningQueue
