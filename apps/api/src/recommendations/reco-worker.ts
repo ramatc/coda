@@ -7,6 +7,7 @@ import { Worker, Queue } from "bullmq";
 import { AppModule } from "../app.module.js";
 import { RecoGenerationService } from "./reco-generation.service.js";
 import { createBullConnection } from "../catalog-import/catalog-redis.js";
+import { PopularitySyncService } from "../catalog-import/popularity-sync.service.js";
 import {
   RECO_GENERATION_JOB_OPTIONS,
   RECO_GENERATION_QUEUE,
@@ -27,8 +28,8 @@ import type { RecoGenerationJobData } from "./reco.queue.js";
  *    (re)compute that user's `ACTIVE` recommendations. Jobs are produced by the
  *    onboarding-completion trigger and the debounced tracking trigger (see
  *    `RecoQueue`).
- *  - Registers a NIGHTLY repeatable job that regenerates recommendations for
- *    every onboarded user (a catalog refresh keeps popularity-weighted
+ *  - Registers a NIGHTLY repeatable job that syncs album popularity from
+ *    ListenBrainz, then regenerates recommendations for every onboarded user (a catalog refresh keeps popularity-weighted
  *    recommendations current even for users with no recent activity).
  *
  * Fase 1 MVP scope note: a job that exhausts its BullMQ retries is left in the
@@ -116,6 +117,17 @@ async function regenerateAllOnboarded(
   generation: RecoGenerationService,
   logger: Logger,
 ): Promise<void> {
+  // Refresh popularity first so tonight's scores use it. A ListenBrainz outage
+  // must not cancel the refresh: the last stored scores are still usable.
+  try {
+    await app.get(PopularitySyncService).syncAll();
+  } catch (err) {
+    logger.error(
+      `Popularity sync failed, using the stored scores: ` +
+        `${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+
   // Resolve Prisma lazily here (only the nightly path needs it) to keep the
   // per-user job path dependency-free.
   const { PrismaService } = await import("../prisma/prisma.service.js");

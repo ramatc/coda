@@ -135,6 +135,9 @@ export class CatalogImportService {
    * place rather than inserting duplicates — the correctness backstop that makes
    * both queue-level dedup and checkpoint resume safe (Decision #5).
    *
+   * `popularityScore` is deliberately not written: Spotify's search omits it, and
+   * a re-import must not reset the score `PopularitySyncService` stored.
+   *
    * Runs in a transaction so the artist and album land together: the album's
    * `primaryArtistId` FK always resolves, even if two pages race the same album.
    */
@@ -166,7 +169,6 @@ export class CatalogImportService {
           releaseDate,
           coverUrl: album.coverUrl,
           trackCount: album.trackCount,
-          popularityScore: album.popularityScore,
           primaryArtist: { connect: { id: artist.id } },
         },
         update: {
@@ -174,7 +176,6 @@ export class CatalogImportService {
           releaseDate,
           coverUrl: album.coverUrl,
           trackCount: album.trackCount,
-          popularityScore: album.popularityScore,
           primaryArtist: { connect: { id: artist.id } },
         },
       });

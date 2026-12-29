@@ -6,6 +6,8 @@ import { SpotifyClient } from "./spotify.client.js";
 import { SpotifyCheckpointStore } from "./spotify-checkpoint.store.js";
 import { MusicBrainzClient } from "./musicbrainz.client.js";
 import { MusicBrainzEnrichService } from "./musicbrainz-enrich.service.js";
+import { ListenBrainzClient } from "./listenbrainz.client.js";
+import { PopularitySyncService } from "./popularity-sync.service.js";
 import { SearchModule } from "../search/search.module.js";
 
 /**
@@ -34,7 +36,14 @@ import { SearchModule } from "../search/search.module.js";
     SpotifyCheckpointStore,
     MusicBrainzClient,
     MusicBrainzEnrichService,
+    ListenBrainzClient,
+    PopularitySyncService,
   ],
-  exports: [CatalogImportService, CatalogQueue, MusicBrainzEnrichService],
+  exports: [
+    CatalogImportService,
+    CatalogQueue,
+    MusicBrainzEnrichService,
+    PopularitySyncService,
+  ],
 })
 export class CatalogImportModule {}
