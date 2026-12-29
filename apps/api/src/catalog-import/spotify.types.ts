@@ -39,7 +39,6 @@ export interface SpotifyAlbum {
   images?: SpotifyImage[];
   artists?: SpotifyArtistRef[];
   total_tracks?: number | null;
-  popularity?: number | null;
 }
 
 /** The paginated album envelope Spotify wraps browse/search results in. */
@@ -64,8 +63,6 @@ export interface NormalizedAlbum {
   releaseDate: string | null;
   coverUrl: string | null;
   trackCount: number | null;
-  /** Spotify popularity 0-100, projected onto `Album.popularityScore`. */
-  popularityScore: number;
   primaryArtist: NormalizedArtist;
 }
 

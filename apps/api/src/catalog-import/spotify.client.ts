@@ -274,7 +274,6 @@ export class SpotifyClient {
       releaseDate: this.normalizeReleaseDate(album),
       coverUrl: album.images?.[0]?.url ?? null,
       trackCount: album.total_tracks ?? null,
-      popularityScore: album.popularity ?? 0,
       primaryArtist,
     };
   }

@@ -51,6 +51,14 @@ export const MUSICBRAINZ_USER_AGENT_ENV = "MUSICBRAINZ_USER_AGENT";
  * no extra config is required in production.
  */
 export const MUSICBRAINZ_BASE_URL_ENV = "MUSICBRAINZ_BASE_URL";
+/**
+ * Env var: optional ListenBrainz API base URL override. Defaults to the public
+ * `https://api.listenbrainz.org` host.
+ */
+export const LISTENBRAINZ_BASE_URL_ENV = "LISTENBRAINZ_BASE_URL";
+
+/** Albums read and sent to ListenBrainz per request by the popularity sync. */
+export const POPULARITY_BATCH_SIZE = 100;
 
 /** Default Redis URL when `REDIS_URL` is unset (matches docker-compose/Fase 0). */
 export const DEFAULT_REDIS_URL = "redis://localhost:6379";

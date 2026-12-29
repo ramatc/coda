@@ -110,7 +110,6 @@ function album(spotifyId: string): NormalizedAlbum {
     releaseDate: null,
     coverUrl: null,
     trackCount: null,
-    popularityScore: 0,
     primaryArtist: {
       spotifyId: `artist-${spotifyId}`,
       name: "Some Artist",

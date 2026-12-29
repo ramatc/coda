@@ -43,7 +43,6 @@ function albumPageBody(next: string | null) {
           release_date_precision: "year",
           images: [{ url: "https://cdn/cover1.jpg" }],
           total_tracks: 12,
-          popularity: 88,
           artists: [
             {
               id: "spotify_art_1",
@@ -59,7 +58,6 @@ function albumPageBody(next: string | null) {
           release_date_precision: "day",
           images: [],
           total_tracks: 10,
-          popularity: 80,
           artists: [{ id: "spotify_art_1", name: "Radiohead" }],
         },
       ],
@@ -116,7 +114,6 @@ describe("SpotifyClient", () => {
       releaseDate: "1997-01-01",
       coverUrl: "https://cdn/cover1.jpg",
       trackCount: 12,
-      popularityScore: 88,
       primaryArtist: {
         spotifyId: "spotify_art_1",
         name: "Radiohead",

@@ -147,7 +147,6 @@ function album(spotifyId: string, artistSpotifyId: string): NormalizedAlbum {
     releaseDate: "2020-01-01",
     coverUrl: null,
     trackCount: 10,
-    popularityScore: 50,
     primaryArtist: {
       spotifyId: artistSpotifyId,
       name: `Artist ${artistSpotifyId}`,
@@ -186,6 +185,21 @@ describe("CatalogImportService", () => {
     expect(fakePrisma.artists.size).toBe(1);
     expect(fakePrisma.counts().albumCreates).toBe(1);
     expect(fakePrisma.counts().albumUpdates).toBe(1);
+  });
+
+  it("never writes popularity, so a re-import keeps the synced score", async () => {
+    const upsert = vi.spyOn(fakePrisma.service.client.album, "upsert");
+    const service = new CatalogImportService(
+      fakePrisma.service,
+      createFakeSpotify(catalog, 2),
+      createFakeCheckpoint().store,
+    );
+
+    await service.upsertAlbum(catalog[0]);
+
+    const args = upsert.mock.calls[0]![0];
+    expect(args.create).not.toHaveProperty("popularityScore");
+    expect(args.update).not.toHaveProperty("popularityScore");
   });
 
   it("resumes an interrupted import from its checkpoint with no duplicate Album/Artist rows", async () => {
