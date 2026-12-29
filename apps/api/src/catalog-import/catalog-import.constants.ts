@@ -154,12 +154,17 @@ export const CATALOG_JOB_OPTIONS: JobsOptions = {
  * expensive to redo. A much larger `removeOnComplete` keeps the deterministic
  * `mbenrich-{spotifyId}` job id dedupe-able for a realistic ~100k-album seed run
  * instead of aging out after only 1000 completions and silently reopening the
- * door to a wasted re-lookup. `attempts`/`backoff`/`removeOnFail` stay identical
- * to {@link CATALOG_JOB_OPTIONS} — only the completed-job retention widens.
+ * door to a wasted re-lookup.
+ *
+ * Retries are also far more patient. MusicBrainz sheds load for ALL its clients
+ * with 503s: measured on 2026-12-29 at our allowed 1 req/s, only 4 of 20
+ * requests got through. At those odds 5 attempts leave a third of the albums
+ * failed, and 30 leave about one in a thousand. The queue limiter still caps the
+ * request rate, retries included.
  */
 export const CATALOG_ENRICH_JOB_OPTIONS: JobsOptions = {
-  attempts: 5,
-  backoff: { type: "exponential", delay: 2000 },
+  attempts: 30,
+  backoff: { type: "fixed", delay: 60_000 },
   removeOnComplete: { count: 50000 },
   removeOnFail: { count: 5000 },
 };
