@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 
 /** The Clerk token `auth()` hands the page for the current test. */
 let token: string | null = "test-token";
@@ -97,6 +97,8 @@ function mockFetch(
     recommendations?: unknown[];
     activity?: { items: unknown[]; nextCursor: string | null };
     wantToListen?: unknown[];
+    /** `"fail"` makes the endpoint answer 500. */
+    circle?: unknown[] | "fail";
   } = {},
 ) {
   const popular = overrides.popular ?? [POPULAR_ALBUM];
@@ -126,6 +128,13 @@ function mockFetch(
       if (url.includes("/feed")) {
         return Promise.resolve(jsonResponse(feed));
       }
+      if (url.endsWith("/recommendations/circle")) {
+        return Promise.resolve(
+          overrides.circle === "fail"
+            ? new Response(null, { status: 500 })
+            : jsonResponse({ items: overrides.circle ?? [] }),
+        );
+      }
       if (url.includes("/recommendations")) {
         return Promise.resolve(
           jsonResponse({ status: "ok", items: recommendations }),
@@ -133,6 +142,22 @@ function mockFetch(
       }
       return Promise.reject(new Error(`Unexpected fetch: ${url}`));
     });
+}
+
+/** A From Your Circle item; `recommenderCount` includes the named person. */
+function circleItem(title: string, recommenderCount: number) {
+  return {
+    album: {
+      id: `album-${title}`,
+      title,
+      coverUrl: null,
+      releaseYear: 1997,
+      primaryArtistId: "artist-1",
+      primaryArtistName: "Radiohead",
+    },
+    recommenderCount,
+    recommender: { username: "ana", displayName: "Ana", score: 9 },
+  };
 }
 
 /** Renders the async server page. */
@@ -233,6 +258,42 @@ describe("HomePage", () => {
     await renderPage();
 
     expect(screen.queryByRole("region", { name: "Your queue" })).toBeNull();
+  });
+
+  it("shows albums from the viewer's circle, naming who rated them", async () => {
+    mockFetch({ circle: [circleItem("Solo", 1), circleItem("Shared", 3)] });
+
+    await renderPage();
+
+    const circle = within(
+      screen.getByRole("region", { name: "From your circle" }),
+    );
+    expect(
+      circle.getByRole("link", { name: /Solo/ }).getAttribute("href"),
+    ).toBe("/albums/album-Solo");
+    const [solo, shared] = circle.getAllByRole("listitem");
+    expect(solo!.textContent).toContain("Ana rated it 9");
+    expect(solo!.textContent).not.toContain("more");
+    expect(shared!.textContent).toContain("Ana rated it 9, +2 more");
+    expect(
+      within(solo!).getByRole("link", { name: "Ana" }).getAttribute("href"),
+    ).toBe("/u/ana");
+  });
+
+  it.each([
+    ["it is empty", []],
+    ["it fails to load", "fail" as const],
+  ])("leaves From your circle out when %s", async (_case, circle) => {
+    mockFetch({ circle });
+
+    await renderPage();
+
+    expect(
+      screen.queryByRole("region", { name: "From your circle" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "For your ears" }),
+    ).not.toBeNull();
   });
 
   it("runs the onboarding gate and bounces a half-onboarded viewer", async () => {

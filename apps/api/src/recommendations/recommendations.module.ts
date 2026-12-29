@@ -1,12 +1,14 @@
 import { Module } from "@nestjs/common";
 import { RecommendationsController } from "./recommendations.controller.js";
 import { RecommendationsService } from "./recommendations.service.js";
+import { CircleService } from "./circle.service.js";
 import { RecoGenerationService } from "./reco-generation.service.js";
 import { RecoQueue } from "./reco.queue.js";
 
 /**
  * Recommendations module (PR11, design Decision #7). Wires the read/dismiss
  * surface (`GET /recommendations`, `POST /recommendations/:id/dismiss`), the
+ * social read (`GET /recommendations/circle`), the
  * heuristic generation core, and the `reco-generation` BullMQ producer.
  *
  * Like the catalog-import and search modules, NO BullMQ Worker is registered
@@ -22,7 +24,12 @@ import { RecoQueue } from "./reco.queue.js";
  */
 @Module({
   controllers: [RecommendationsController],
-  providers: [RecommendationsService, RecoGenerationService, RecoQueue],
+  providers: [
+    RecommendationsService,
+    CircleService,
+    RecoGenerationService,
+    RecoQueue,
+  ],
   exports: [RecoGenerationService, RecoQueue],
 })
 export class RecommendationsModule {}

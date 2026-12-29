@@ -125,6 +125,26 @@ export type RecommendationsResponse = z.infer<
   typeof recommendationsResponseSchema
 >;
 
+/** An album the viewer has not heard that someone they follow rated highly. */
+export const circleItemSchema = z.object({
+  album: recommendationAlbumSchema,
+  /** How many followed users rated it highly, `recommender` included. */
+  recommenderCount: z.number().int().positive(),
+  /** The followed user with the highest score, named on the card. */
+  recommender: z.object({
+    username: z.string(),
+    displayName: z.string(),
+    score: z.number().int(),
+  }),
+});
+export type CircleItem = z.infer<typeof circleItemSchema>;
+
+/** `GET /recommendations/circle` response body. */
+export const circleResponseSchema = z.object({
+  items: z.array(circleItemSchema),
+});
+export type CircleResponse = z.infer<typeof circleResponseSchema>;
+
 /**
  * Discovery analytics events (`POST /events`). Ids only — the API derives the
  * user from the session and the time from its own clock, so a client cannot

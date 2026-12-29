@@ -1,6 +1,8 @@
 import { Controller, Get, HttpCode, Param, Post } from "@nestjs/common";
 import { RecommendationStatus } from "@coda/db";
+import type { CircleResponse } from "@coda/types";
 import { CurrentUser } from "../auth/current-user.decorator.js";
+import { CircleService } from "./circle.service.js";
 import {
   RecommendationsService,
   type RecommendationsResponse,
@@ -13,6 +15,8 @@ import {
  *   recommendations for `/home`, strongest first, plus why the list is empty
  *   when it is (heuristically generated from onboarding
  *   preferences + tracked taste weighted by popularity — no embeddings).
+ * - `GET /recommendations/circle` → albums the people the caller follows rated
+ *   highly and the caller has not engaged with.
  * - `POST /recommendations/:id/dismiss` → dismisses one recommendation so it is
  *   excluded from future generation runs.
  *
@@ -21,7 +25,10 @@ import {
  */
 @Controller("recommendations")
 export class RecommendationsController {
-  constructor(private readonly recommendations: RecommendationsService) {}
+  constructor(
+    private readonly recommendations: RecommendationsService,
+    private readonly circle: CircleService,
+  ) {}
 
   /** The caller's active recommendations, strongest score first. */
   @Get()
@@ -29,6 +36,12 @@ export class RecommendationsController {
     @CurrentUser("sub") clerkUserId: string,
   ): Promise<RecommendationsResponse> {
     return this.recommendations.getRecommendations(clerkUserId);
+  }
+
+  /** Albums recommended by the people the caller follows. */
+  @Get("circle")
+  getCircle(@CurrentUser("sub") clerkUserId: string): Promise<CircleResponse> {
+    return this.circle.getCircle(clerkUserId);
   }
 
   /** Dismisses one of the caller's recommendations (excluded from future runs). */

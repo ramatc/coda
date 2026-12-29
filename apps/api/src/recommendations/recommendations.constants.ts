@@ -148,6 +148,12 @@ export const RECO_GENERATION_JOB_OPTIONS: JobsOptions = {
   removeOnFail: { count: 1000 },
 };
 
+/** Lowest score by a followed user that counts as recommending an album. */
+export const CIRCLE_MIN_SCORE = 8;
+
+/** Albums returned by From Your Circle: one Home row. */
+export const CIRCLE_LIMIT = 6;
+
 /**
  * UUID shape guard applied to the `:id` path param of the dismiss endpoint BEFORE
  * it reaches Postgres, so a malformed id surfaces as a clean 400 instead of a raw
