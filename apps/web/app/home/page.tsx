@@ -44,13 +44,14 @@ const RECENTLY_LOGGED_COUNT = 3;
  *    than claim a freshness the data doesn't have.
  *  - "New from friends" reuses `GET /feed`'s first page, sliced client-side to
  *    a small preview, linking out to the full `/feed` for the rest.
- *  - "For your ears" is the {@link Recommendations} island (Save / Listened /
- *    Not for me on each card).
  *  - "From your circle" ({@link CircleRow}) shows albums the people the viewer
  *    follows rated highly; hidden when empty.
  *  - "Your queue" ({@link ListeningQueue}) reuses the public
  *    `GET /users/:username/want-to-listen` (already auto-resolved) for the
  *    viewer, capped to a short strip; hidden when empty.
+ *  - "For your ears" is the {@link Recommendations} island (Save / Listened /
+ *    Not for me on each card). Up to 50 cards long, so it goes last: anything
+ *    below it would be thousands of pixels down.
  *  - "Recently logged" (sidebar) reuses `GET /me/activity`'s first page, the
  *    viewer's OWN activity — distinct from `/feed`'s followed-users activity.
  * "Popular with people you follow" and "Lists worth exploring" (main column),
@@ -137,13 +138,6 @@ export default async function HomePage() {
             <FriendsPreview items={friendsPreview} />
           </section>
 
-          <section aria-label="For your ears" className="flex flex-col gap-3">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-text-secondary">
-              For your ears
-            </h2>
-            <Recommendations result={recommendations} />
-          </section>
-
           <CircleRow items={circle} />
 
           {profile ? (
@@ -152,6 +146,13 @@ export default async function HomePage() {
               seeAllHref={`/u/${profile.username}`}
             />
           ) : null}
+
+          <section aria-label="For your ears" className="flex flex-col gap-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-text-secondary">
+              For your ears
+            </h2>
+            <Recommendations result={recommendations} />
+          </section>
         </main>
 
         <div className="lg:w-[28%] lg:shrink-0">

@@ -280,6 +280,38 @@ describe("HomePage", () => {
     ).toBe("/u/ana");
   });
 
+  it("puts the long recommendations list last, below the social and queue rows", async () => {
+    mockFetch({
+      circle: [circleItem("Solo", 1)],
+      wantToListen: [
+        {
+          id: "w1",
+          albumId: "album-q",
+          createdAt: "2026-12-01T00:00:00.000Z",
+          album: {
+            id: "album-q",
+            title: "Queued Album",
+            coverUrl: null,
+            primaryArtistName: "Queued Artist",
+          },
+        },
+      ],
+    });
+
+    await renderPage();
+
+    const headings = within(screen.getByRole("main"))
+      .getAllByRole("heading", { level: 2 })
+      .map((heading) => heading.textContent);
+    expect(headings).toEqual([
+      "Popular",
+      "New from friends",
+      "From your circle",
+      "Your queue",
+      "For your ears",
+    ]);
+  });
+
   it.each([
     ["it is empty", []],
     ["it fails to load", "fail" as const],
